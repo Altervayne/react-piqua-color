@@ -211,10 +211,13 @@ Fine-tune by overriding individual tokens after the class, e.g.
 | `--pqc-thumb-size`  | `0.875rem`         | Diameter of the thumbs (the hue thumb is +2px).  |
 | `--pqc-swatch-size` | `1.25rem`          | Size of the swatch / recent squares.             |
 | `--pqc-focus-width` | `2px`              | Width of the keyboard focus rings.               |
+| `--pqc-checker`     | `#c9ccd1`          | Tint of the transparency checkerboard.           |
 
-Genuinely dynamic values (the SV/hue gradients, thumb positions, and per-channel
-slider gradients) are computed and applied as inline styles, so they are not
-themeable via CSS (they reflect the live color).
+Genuinely dynamic values (the live hue, thumb positions, per-channel slider
+gradients, and swatch fills) reach the stylesheet as inline `--pqc-_*` custom
+properties, so every visual property still lives in a stylesheet rule that your
+`classNames` can override. The only inline style that sets a visual property
+directly is the color of the channel letters (`R`, `G`, `B`, ...).
 
 ### Part-level classes
 
@@ -231,8 +234,8 @@ part, alongside its built-in `pqc-*` class:
 
 Keys: `svSquare`, `svThumb`, `hueBar`, `hueThumb`, `alphaBar`, `alphaThumb`,
 `tabList`, `tab`, `tabActive` (added to the active tab, on top of `tab`), `slider`,
-`sliderThumb`, `swatch`. The dynamic inline styles above still win over your class
-for those specific properties (gradients, thumb positions).
+`sliderThumb`, `swatch`. Your class lands beside the built-in `pqc-*` class, so
+give it enough specificity to win (or load it after the stylesheet).
 
 ## License
 

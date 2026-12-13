@@ -9,8 +9,9 @@
    # with the default baked in as a var() fallback, so the public token is never
    # declared on the element and an ancestor override is free to inherit in.
    #
-   # Genuinely dynamic values (SV/hue gradients, thumb positions, channel
-   # gradients) are supplied as inline styles by the component, not here.
+   # Genuinely dynamic values (hue, thumb positions, channel gradients, fills)
+   # arrive from the component as inline --pqc-_* scalar vars; every property
+   # that uses them is set here.
    ############################################################################# */
 
 :where(.pqc-root) {

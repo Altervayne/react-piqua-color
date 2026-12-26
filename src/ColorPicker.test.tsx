@@ -546,3 +546,26 @@ describe('ColorPicker — labels', () => {
       expect(screen.queryByLabelText('Hue')).toBeNull()
    })
 })
+
+describe('ColorPicker — channel letters are themable', () => {
+   const modes = [
+      { tab: 'rgb', letters: ['R', 'G', 'B'] },
+      { tab: 'hsl', letters: ['H', 'S', 'L'] },
+      { tab: 'cmyk', letters: ['C', 'M', 'Y', 'K'] }
+   ]
+
+   for (const { tab, letters } of modes) {
+      it(`gives every ${tab} letter a modifier class, no inline color, and hides it from assistive tech`, () => {
+         const { container } = render(<ColorPicker value="#f97316" onChange={() => {}} />)
+         fireEvent.click(screen.getByRole('tab', { name: tab }))
+         const labels = Array.from(container.querySelectorAll<HTMLElement>('.pqc-channel-label'))
+         expect(labels.map(label => label.textContent)).toEqual(letters)
+         for (const label of labels) {
+            expect(label.classList.contains(`pqc-channel-label--${label.textContent!.toLowerCase()}`)).toBe(true)
+            expect(label.style.color).toBe('')
+            expect(label.getAttribute('style')).toBeNull()
+            expect(label.getAttribute('aria-hidden')).toBe('true')
+         }
+      })
+   }
+})

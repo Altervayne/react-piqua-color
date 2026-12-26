@@ -730,13 +730,13 @@ export function ColorPicker({
 
             {mode === 'rgb' && (
                <>
-                  <ChannelRow {...rowSlots} label="R" ariaLabel={text.red} labelColor="#e55" value={red} min={0} max={255} onCommit={commit}
+                  <ChannelRow {...rowSlots} label="R" labelKey="r" ariaLabel={text.red} value={red} min={0} max={255} onCommit={commit}
                      gradient={`linear-gradient(to right, rgb(0,${green},${blue}), rgb(255,${green},${blue}))`}
                      onChange={channelValue => emit([channelValue, green, blue])} />
-                  <ChannelRow {...rowSlots} label="G" ariaLabel={text.green} labelColor="#5a5" value={green} min={0} max={255} onCommit={commit}
+                  <ChannelRow {...rowSlots} label="G" labelKey="g" ariaLabel={text.green} value={green} min={0} max={255} onCommit={commit}
                      gradient={`linear-gradient(to right, rgb(${red},0,${blue}), rgb(${red},255,${blue}))`}
                      onChange={channelValue => emit([red, channelValue, blue])} />
-                  <ChannelRow {...rowSlots} label="B" ariaLabel={text.blue} labelColor="#59f" value={blue} min={0} max={255} onCommit={commit}
+                  <ChannelRow {...rowSlots} label="B" labelKey="b" ariaLabel={text.blue} value={blue} min={0} max={255} onCommit={commit}
                      gradient={`linear-gradient(to right, rgb(${red},${green},0), rgb(${red},${green},255))`}
                      onChange={channelValue => emit([red, green, channelValue])} />
                </>
@@ -744,13 +744,13 @@ export function ColorPicker({
 
             {mode === 'hsl' && (
                <>
-                  <ChannelRow {...rowSlots} label="H" ariaLabel={text.hue} labelColor="#aaa" value={stickyHslHue.current} min={0} max={360} onCommit={commit}
+                  <ChannelRow {...rowSlots} label="H" labelKey="h" ariaLabel={text.hue} value={stickyHslHue.current} min={0} max={360} onCommit={commit}
                      gradient="linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)"
                      onChange={channelValue => { stickyHslHue.current = channelValue; emit(hslToRgb(channelValue, stickyHslSaturation.current, hslLightness), 'hsl') }} />
-                  <ChannelRow {...rowSlots} label="S" ariaLabel={text.saturation} labelColor="#aaa" value={stickyHslSaturation.current} min={0} max={100} onCommit={commit}
+                  <ChannelRow {...rowSlots} label="S" labelKey="s" ariaLabel={text.saturation} value={stickyHslSaturation.current} min={0} max={100} onCommit={commit}
                      gradient={`linear-gradient(to right, hsl(${stickyHslHue.current},0%,${hslLightness}%), hsl(${stickyHslHue.current},100%,${hslLightness}%))`}
                      onChange={channelValue => { stickyHslSaturation.current = channelValue; emit(hslToRgb(stickyHslHue.current, channelValue, hslLightness), 'hsl') }} />
-                  <ChannelRow {...rowSlots} label="L" ariaLabel={text.lightness} labelColor="#aaa" value={hslLightness} min={0} max={100} onCommit={commit}
+                  <ChannelRow {...rowSlots} label="L" labelKey="l" ariaLabel={text.lightness} value={hslLightness} min={0} max={100} onCommit={commit}
                      gradient={`linear-gradient(to right, hsl(${stickyHslHue.current},${stickyHslSaturation.current}%,0%), hsl(${stickyHslHue.current},${stickyHslSaturation.current}%,50%), hsl(${stickyHslHue.current},${stickyHslSaturation.current}%,100%))`}
                      onChange={channelValue => emit(hslToRgb(stickyHslHue.current, stickyHslSaturation.current, channelValue), 'hsl')} />
                </>
@@ -758,16 +758,16 @@ export function ColorPicker({
 
             {mode === 'cmyk' && (
                <>
-                  <ChannelRow {...rowSlots} label="C" ariaLabel={text.cyan} labelColor="#22c8d8" value={cyan} min={0} max={100} onCommit={commit}
+                  <ChannelRow {...rowSlots} label="C" labelKey="c" ariaLabel={text.cyan} value={cyan} min={0} max={100} onCommit={commit}
                      gradient={`linear-gradient(to right, ${rgbToHex(...cmykToRgb(0,stickyCmykMagenta.current,stickyCmykYellow.current,black))}, ${rgbToHex(...cmykToRgb(100,stickyCmykMagenta.current,stickyCmykYellow.current,black))})`}
                      onChange={channelValue => { stickyCmykCyan.current = channelValue; emit(cmykToRgb(channelValue, stickyCmykMagenta.current, stickyCmykYellow.current, black), 'cmyk') }} />
-                  <ChannelRow {...rowSlots} label="M" ariaLabel={text.magenta} labelColor="#e840a0" value={magenta} min={0} max={100} onCommit={commit}
+                  <ChannelRow {...rowSlots} label="M" labelKey="m" ariaLabel={text.magenta} value={magenta} min={0} max={100} onCommit={commit}
                      gradient={`linear-gradient(to right, ${rgbToHex(...cmykToRgb(stickyCmykCyan.current,0,stickyCmykYellow.current,black))}, ${rgbToHex(...cmykToRgb(stickyCmykCyan.current,100,stickyCmykYellow.current,black))})`}
                      onChange={channelValue => { stickyCmykMagenta.current = channelValue; emit(cmykToRgb(stickyCmykCyan.current, channelValue, stickyCmykYellow.current, black), 'cmyk') }} />
-                  <ChannelRow {...rowSlots} label="Y" ariaLabel={text.yellow} labelColor="#c8b800" value={yellow} min={0} max={100} onCommit={commit}
+                  <ChannelRow {...rowSlots} label="Y" labelKey="y" ariaLabel={text.yellow} value={yellow} min={0} max={100} onCommit={commit}
                      gradient={`linear-gradient(to right, ${rgbToHex(...cmykToRgb(stickyCmykCyan.current,stickyCmykMagenta.current,0,black))}, ${rgbToHex(...cmykToRgb(stickyCmykCyan.current,stickyCmykMagenta.current,100,black))})`}
                      onChange={channelValue => { stickyCmykYellow.current = channelValue; emit(cmykToRgb(stickyCmykCyan.current, stickyCmykMagenta.current, channelValue, black), 'cmyk') }} />
-                  <ChannelRow {...rowSlots} label="K" ariaLabel={text.black} labelColor="#888" value={black} min={0} max={100} onCommit={commit}
+                  <ChannelRow {...rowSlots} label="K" labelKey="k" ariaLabel={text.black} value={black} min={0} max={100} onCommit={commit}
                      gradient={`linear-gradient(to right, ${rgbToHex(...cmykToRgb(stickyCmykCyan.current,stickyCmykMagenta.current,stickyCmykYellow.current,0))}, ${rgbToHex(...cmykToRgb(stickyCmykCyan.current,stickyCmykMagenta.current,stickyCmykYellow.current,100))})`}
                      onChange={channelValue => emit(cmykToRgb(stickyCmykCyan.current, stickyCmykMagenta.current, stickyCmykYellow.current, channelValue), 'cmyk')} />
                </>

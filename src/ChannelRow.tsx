@@ -1,9 +1,12 @@
 import { useState, useEffect } from 'react'
 import { ChannelSlider } from './ChannelSlider'
 
+/** Picks the `pqc-channel-label--<key>` class, so the letter color is a theme token. */
+export type ChannelLabelKey = 'r' | 'g' | 'b' | 'h' | 's' | 'l' | 'c' | 'm' | 'y' | 'k'
+
 export interface ChannelRowProps {
    label:      string
-   labelColor: string
+   labelKey:   ChannelLabelKey
    /** Full accessible name for the channel (e.g. "Red") — the visible `label` is a single letter. */
    ariaLabel:  string
    value:      number
@@ -18,7 +21,7 @@ export interface ChannelRowProps {
    sliderThumbClassName?: string
 }
 
-export function ChannelRow({ label, labelColor, ariaLabel, value, min, max, gradient, onChange, onCommit, sliderClassName, sliderThumbClassName }: ChannelRowProps) {
+export function ChannelRow({ label, labelKey, ariaLabel, value, min, max, gradient, onChange, onCommit, sliderClassName, sliderThumbClassName }: ChannelRowProps) {
    const [rawInput, setRawInput] = useState(String(value))
    // Mirror the committed numeric value back into the editable field.
    // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -38,7 +41,7 @@ export function ChannelRow({ label, labelColor, ariaLabel, value, min, max, grad
 
    return (
       <div className="pqc-channel-row">
-         <span className="pqc-channel-label" style={{ color: labelColor }} aria-hidden="true">
+         <span className={`pqc-channel-label pqc-channel-label--${labelKey}`} aria-hidden="true">
             {label}
          </span>
          <ChannelSlider value={value} min={min} max={max} gradient={gradient} ariaLabel={ariaLabel} onChange={onChange} onCommit={() => onCommit?.('slider')} className={sliderClassName} thumbClassName={sliderThumbClassName} />

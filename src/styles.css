@@ -41,6 +41,18 @@
    --pqc-_focus-width:  var(--pqc-focus-width,  2px);
    --pqc-_checker:      var(--pqc-checker,      #c9ccd1); /* transparency checkerboard tint */
 
+   /* Channel letters (R G B / H S L / C M Y K); defaults reach 4.5:1 on #fff */
+   --pqc-_label-r: var(--pqc-label-r, #c62828);
+   --pqc-_label-g: var(--pqc-label-g, #2e7d32);
+   --pqc-_label-b: var(--pqc-label-b, #1565c0);
+   --pqc-_label-h: var(--pqc-label-h, #595959);
+   --pqc-_label-s: var(--pqc-label-s, #595959);
+   --pqc-_label-l: var(--pqc-label-l, #595959);
+   --pqc-_label-c: var(--pqc-label-c, #007d89);
+   --pqc-_label-m: var(--pqc-label-m, #ad1457);
+   --pqc-_label-y: var(--pqc-label-y, #8a6a00);
+   --pqc-_label-k: var(--pqc-label-k, #555555);
+
    display: flex;
    flex-direction: column;
    gap: var(--pqc-_gap);
@@ -335,6 +347,12 @@
    color: var(--pqc-_text);
 }
 
+/* The field is the box, so it carries the ring (the input's own outline stays off). */
+.pqc-hex-field:focus-within {
+   outline: var(--pqc-_focus-width) solid var(--pqc-_accent);
+   outline-offset: 1px;
+}
+
 /* ============== */
 /*  Channel rows  */
 /* ============== */
@@ -353,6 +371,18 @@
    user-select: none;
 }
 
+/* One class of specificity so a consumer class overrides; the token is the usual route. */
+.pqc-channel-label--r { color: var(--pqc-_label-r); }
+.pqc-channel-label--g { color: var(--pqc-_label-g); }
+.pqc-channel-label--b { color: var(--pqc-_label-b); }
+.pqc-channel-label--h { color: var(--pqc-_label-h); }
+.pqc-channel-label--s { color: var(--pqc-_label-s); }
+.pqc-channel-label--l { color: var(--pqc-_label-l); }
+.pqc-channel-label--c { color: var(--pqc-_label-c); }
+.pqc-channel-label--m { color: var(--pqc-_label-m); }
+.pqc-channel-label--y { color: var(--pqc-_label-y); }
+.pqc-channel-label--k { color: var(--pqc-_label-k); }
+
 .pqc-channel-input {
    width: 2.25rem;
    text-align: right;
@@ -362,6 +392,13 @@
    font-family: var(--pqc-_font-mono);
    font-size: var(--pqc-_font-size);
    color: var(--pqc-_text);
+}
+
+/* The number box has no box of its own, so the ring hugs the text. */
+.pqc-channel-input:focus-visible {
+   outline: var(--pqc-_focus-width) solid var(--pqc-_accent);
+   outline-offset: 1px;
+   border-radius: var(--pqc-_radius-sm);
 }
 
 /* ============== */
@@ -469,4 +506,14 @@
    --pqc-border: #3a3d42;
    --pqc-thumb-ring: #e6e8eb;
    --pqc-checker: #3f434a;
+   --pqc-label-r: #f06969;
+   --pqc-label-g: #55aa55;
+   --pqc-label-b: #5599ff;
+   --pqc-label-h: #aaaaaa;
+   --pqc-label-s: #aaaaaa;
+   --pqc-label-l: #aaaaaa;
+   --pqc-label-c: #22c8d8;
+   --pqc-label-m: #ec62b1;
+   --pqc-label-y: #c8b800;
+   --pqc-label-k: #949494;
 }

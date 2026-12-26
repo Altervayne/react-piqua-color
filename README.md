@@ -242,12 +242,21 @@ Fine-tune by overriding individual tokens after the class, e.g.
 | `--pqc-swatch-size` | `1.25rem`          | Size of the swatch / recent squares.             |
 | `--pqc-focus-width` | `2px`              | Width of the keyboard focus rings.               |
 | `--pqc-checker`     | `#c9ccd1`          | Tint of the transparency checkerboard.           |
+| `--pqc-label-r` ... | see below          | Color of one channel letter (see the list below). |
+
+The channel letters have one token each: `--pqc-label-r`, `-g`, `-b` (RGB),
+`-h`, `-s`, `-l` (HSL) and `-c`, `-m`, `-y`, `-k` (CMYK). The light defaults meet
+a 4.5:1 contrast ratio on white, and `pqc-dark` sets lighter values that do the
+same on its dark surfaces. Override them on the picker or an ancestor like any
+other token.
+
+The hex field and the number boxes draw a focus ring in `--pqc-accent`, sized by
+`--pqc-focus-width`.
 
 Genuinely dynamic values (the live hue, thumb positions, per-channel slider
 gradients, and swatch fills) reach the stylesheet as inline `--pqc-_*` custom
 properties, so every visual property still lives in a stylesheet rule that your
-`classNames` can override. The only inline style that sets a visual property
-directly is the color of the channel letters (`R`, `G`, `B`, ...).
+`classNames` can override.
 
 ### Part-level classes
 

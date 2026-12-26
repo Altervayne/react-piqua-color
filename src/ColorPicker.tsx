@@ -150,6 +150,11 @@ export interface ColorPickerProps {
    recentColors?: string[]
    /** Discrete commit (swatch click, completed hex, slider release). `source` says which. */
    onColorCommitted?: (hex: string, source: CommitSource) => void
+   /**
+    * Shows a clear button next to the format tabs, in every mode. Pressing it calls this and nothing else:
+    * set `value` to `null` to show no color. Not a commit, so `onColorCommitted` stays silent.
+    */
+   onClear?: () => void
    /** Label above the `swatches` row. */
    swatchesLabel?: string
    /** Label above the `recentColors` row. */
@@ -173,7 +178,8 @@ export function ColorPicker({
    swatches,
    recentColors,
    onColorCommitted,
-   swatchesLabel = 'Default colors',
+   onClear,
+   swatchesLabel ='Default colors',
    recentLabel = 'Recent',
    swatchesPosition = 'bottom',
    className,
@@ -603,6 +609,28 @@ export function ColorPicker({
       </>
    )
 
+   const tabList = (
+      <div className={cx('pqc-tabs', classNames?.tabList)} role="tablist" aria-label={text.colorFormat}>
+         {MODES.map(colorMode => (
+            <button
+               key={colorMode}
+               ref={element => { tabRefs.current[colorMode] = element }}
+               type="button"
+               role="tab"
+               id={tabId(colorMode)}
+               aria-selected={mode === colorMode}
+               aria-controls={panelId}
+               tabIndex={mode === colorMode ? 0 : -1}
+               onClick={() => setMode(colorMode)}
+               onKeyDown={keyTabs}
+               className={cx('pqc-tab', mode === colorMode && 'pqc-tab--active', classNames?.tab, mode === colorMode && classNames?.tabActive)}
+            >
+               {colorMode}
+            </button>
+         ))}
+      </div>
+   )
+
    return (
       <div className={cx('pqc-root', empty && 'pqc-root--empty', className)} style={{ ...style, ['--pqc-_hue' as string]: pureHue } as CSSProperties}>
 
@@ -690,25 +718,17 @@ export function ColorPicker({
          {/* ========== */}
          {/*  Mode tabs */}
          {/* ========== */}
-         <div className={cx('pqc-tabs', classNames?.tabList)} role="tablist" aria-label={text.colorFormat}>
-            {MODES.map(colorMode => (
-               <button
-                  key={colorMode}
-                  ref={element => { tabRefs.current[colorMode] = element }}
-                  type="button"
-                  role="tab"
-                  id={tabId(colorMode)}
-                  aria-selected={mode === colorMode}
-                  aria-controls={panelId}
-                  tabIndex={mode === colorMode ? 0 : -1}
-                  onClick={() => setMode(colorMode)}
-                  onKeyDown={keyTabs}
-                  className={cx('pqc-tab', mode === colorMode && 'pqc-tab--active', classNames?.tab, mode === colorMode && classNames?.tabActive)}
-               >
-                  {colorMode}
+         {onClear ? (
+            <div className="pqc-tabs-row">
+               {tabList}
+               <button type="button" className="pqc-icon-btn" aria-label={text.clear} aria-disabled={empty || undefined} onClick={() => { if (!empty) onClear() }}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                     <circle cx="12" cy="12" r="10" />
+                     <path d="m4.9 4.9 14.2 14.2" />
+                  </svg>
                </button>
-            ))}
-         </div>
+            </div>
+         ) : tabList}
 
          {/* ============= */}
          {/*  Mode content */}

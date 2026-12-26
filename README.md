@@ -78,10 +78,11 @@ case-insensitively and shorthand-aware, respecting alpha when `alpha` is on).
 
 | Prop               | Type                        | Required | Description                                                                                 |
 | ------------------ | --------------------------- | -------- | ------------------------------------------------------------------------------------------- |
-| `value`            | `string`                    | yes      | Current color as `#rrggbb`, or `#rrggbbaa` when `alpha` is on. Fully controlled.             |
+| `value`            | `string \| null`            | yes      | Current color as `#rrggbb`, or `#rrggbbaa` when `alpha` is on; `null` is no color. Fully controlled.|
 | `onChange`         | `(hex: string) => void`     | yes      | Live change, fires continuously during slider drag and hex typing. Same width as `value`.    |
 | `alpha`            | `boolean`                   | no       | Enable the opacity channel: adds an alpha slider and widens hex to 8 digits. Default `false`.|
 | `onColorCommitted` | `(hex, source) => void`     | no       | Discrete commit; `source` says which interaction (see [Commit source](#commit-source)).      |
+| `onClear`          | `() => void`                | no       | Shows a clear button next to the format tabs, in every mode; see [No color](#no-color).                              |
 | `swatches`         | `string[]`                  | no       | "Default colors" row. Clickable display only; omit to hide the row.                         |
 | `recentColors`     | `string[]`                  | no       | Recents row. Clickable display only; omit to hide the row.                                  |
 | `swatchesLabel`    | `string`                    | no       | Label above the swatches row. Default `"Default colors"`.                                   |
@@ -119,7 +120,39 @@ swatch is clicked:
 | `'slider'` | A drag or keypress on the SV square, hue / opacity bar, or a channel slider |
 | `'eyedropper'` | A color picked with the screen eyedropper |
 
-The `CommitSource` union type is exported for your handlers.
+The `CommitSource` union type is exported for your handlers. A clear is not a commit
+source: `onClear` is its own callback and `onColorCommitted` does not fire for it.
+
+## No color
+
+`value` accepts `null` for "no color". Pass `onClear` to add a clear button next
+to the format tabs, shown in every mode:
+
+```tsx
+const [color, setColor] = useState<string | null>('#f97316')
+
+<ColorPicker
+   value={color}
+   onChange={setColor}                  // always a real hex, never null
+   onClear={() => setColor(null)}       // the button appears only when this is passed
+/>
+```
+
+While `value` is `null` the picker shows an empty state: the hex field and number boxes
+are blank, the preview shows a slash over the checkerboard, the SV square, opacity bar
+and channel sliders hide their thumbs (the hue thumb stays), no swatch is selected, and
+the copy and clear buttons are inert. Every control stays live, so any edit, swatch
+click, or eyedropper pick sets a color again, starting from the last color the picker
+held at full opacity.
+
+The picker stays controlled. Pressing the button only calls `onClear`: it looks empty
+when you pass `value={null}`, and a parent that ignores `onClear` keeps showing its
+color. `onChange` always receives a real hex, and `onColorCommitted` does not fire for a
+clear. Without `onClear` there is no button, though a `null` value still displays
+empty.
+
+If you wrap the picker and type your own prop as `ColorPickerProps['value']` while
+treating it as a `string`, that type is now `string | null`: handle `null` there.
 
 ## Alpha / opacity
 
@@ -158,7 +191,8 @@ Every control is keyboard operable and labelled for assistive tech:
 | Hue bar, opacity bar, channel sliders | Arrows adjust by 1; Shift+Arrow / PageUp / PageDown by 10; Home / End jump to the ends |
 | Mode tabs | Left / Right / Home / End move between `hex` / `rgb` / `hsl` / `cmyk` |
 
-Sliders expose `role="slider"` with live `aria-valuetext` (percentages, degrees),
+Sliders expose `role="slider"` with live `aria-valuetext` (percentages, degrees, or
+"No color" while `value` is `null`),
 the tabs are a proper `role="tablist"`, and the swatch rows are labelled groups.
 Focus rings appear for keyboard users only. Continuous edits fire `onChange`; the
 discrete `onColorCommitted` fires once when a control that was edited is released or
@@ -169,7 +203,10 @@ nothing. Accessible names can be translated with [`labels`](#localization).
 
 The names a screen reader announces are English by default. Pass `labels` to translate
 them; any entry you leave out keeps its English default, and the `ColorPickerLabels`
-type is exported so TypeScript can flag a missing entry in a full translation:
+type is exported so TypeScript can flag a missing entry in a full translation. The
+names for the clear button (`clear`) and the empty slider value text (`noColor`) are
+optional, so a full table written before they existed still compiles; add them to
+translate those two:
 
 ```tsx
 import { ColorPicker, type ColorPickerLabels } from 'react-piqua-color'
@@ -183,6 +220,7 @@ const fr: ColorPickerLabels = {
    red: 'Rouge', green: 'Vert', blue: 'Bleu',
    saturation: 'Saturation', lightness: 'Luminosite',
    cyan: 'Cyan', magenta: 'Magenta', yellow: 'Jaune', black: 'Noir',
+   clear: 'Effacer la couleur', noColor: 'Aucune couleur',   // optional
 }
 
 <ColorPicker value={color} onChange={setColor} labels={fr} swatchesLabel="Couleurs" recentLabel="Recentes" />

@@ -12,17 +12,19 @@ function hexToRgb(hex: string): [number, number, number] {
 }
 
 function App() {
-   const [color, setColor] = useState('#f97316')
+   // null is no color; the picker's onChange always hands a real hex.
+   const [color, setColor] = useState<string | null>('#f97316')
    // The consumer owns recents — cap and dedupe here, not in the picker.
    const [recents, setRecents] = useState<string[]>([])
    const [dark, setDark] = useState(false)
    const [swatchesTop, setSwatchesTop] = useState(false)
    const [alpha, setAlpha] = useState(false)
+   const [clearable, setClearable] = useState(true)
    const [lastSource, setLastSource] = useState('—')
    // The eyedropper is Chromium-only; detect it so the hint matches reality.
    const [hasEyeDropper, setHasEyeDropper] = useState(false)
    useEffect(() => { setHasEyeDropper('EyeDropper' in window) }, [])
-   const [r, g, b] = hexToRgb(color)
+   const rgb = color === null ? null : hexToRgb(color)
 
    return (
       <div className={`demo${dark ? ' demo--dark' : ''}`}>
@@ -32,6 +34,9 @@ function App() {
                <div className="demo-actions">
                   <button type="button" className="demo-toggle" onClick={() => setAlpha(value => !value)}>
                      Alpha: {alpha ? 'on' : 'off'}
+                  </button>
+                  <button type="button" className="demo-toggle" onClick={() => setClearable(value => !value)}>
+                     Clear: {clearable ? 'on' : 'off'}
                   </button>
                   <button type="button" className="demo-toggle" onClick={() => setSwatchesTop(value => !value)}>
                      Swatches: {swatchesTop ? 'top' : 'bottom'}
@@ -48,6 +53,7 @@ function App() {
                      className={dark ? 'pqc-dark' : undefined}
                      value={color}
                      onChange={setColor}
+                     onClear={clearable ? () => setColor(null) : undefined}
                      alpha={alpha}
                      swatches={SWATCHES}
                      recentColors={recents}
@@ -60,10 +66,10 @@ function App() {
                </div>
 
                <aside className="demo-preview">
-                  <div className="demo-chip" style={{ background: color }} />
+                  <div className={`demo-chip${color === null ? ' demo-chip--empty' : ''}`} style={color === null ? undefined : { background: color }} />
                   <dl className="demo-readout">
-                     <dt>hex</dt><dd>{color}</dd>
-                     <dt>rgb</dt><dd>{r}, {g}, {b}</dd>
+                     <dt>hex</dt><dd>{color ?? 'none'}</dd>
+                     <dt>rgb</dt><dd>{rgb ? rgb.join(', ') : 'none'}</dd>
                      <dt>recents</dt><dd>{recents.length}</dd>
                      <dt>committed via</dt><dd>{lastSource}</dd>
                   </dl>

@@ -1038,3 +1038,123 @@ describe('ColorPicker - no color (value null)', () => {
       expectOnce(host, '#ff0000ff', 'slider')
    })
 })
+
+describe('ColorPicker - clear button', () => {
+   // The host answers a clear the way a real app does: it sets the value to null.
+   function setup(initial: string | null, options: { respond?: boolean } = {}) {
+      const { respond = true } = options
+      const log: string[] = []
+      const onChange = vi.fn()
+      const onCommit = vi.fn()
+      const onClear = vi.fn()
+      function Host() {
+         const [value, setValue] = useState<string | null>(initial)
+         return (
+            <ColorPicker
+               value={value}
+               onChange={hex => { log.push('change'); onChange(hex); setValue(hex) }}
+               onColorCommitted={(hex, source) => { log.push('commit'); onCommit(hex, source) }}
+               onClear={() => { log.push('clear'); onClear(); if (respond) setValue(null) }}
+            />
+         )
+      }
+      const view = render(<Host />)
+      return { log, onChange, onCommit, onClear, view }
+   }
+
+   const clearButton = () => screen.getByRole('button', { name: 'Clear color' }) as HTMLButtonElement
+   const hexField = () => screen.getByRole('textbox', { name: 'Hex color' }) as HTMLInputElement
+
+   it('renders no button without onClear, and a null value still shows empty', () => {
+      const { container } = render(<ColorPicker value={null} onChange={() => {}} />)
+      expect(screen.queryByRole('button', { name: 'Clear color' })).toBeNull()
+      expect(container.querySelector('.pqc-root--empty')).toBeTruthy()
+   })
+
+   it('keeps the tablist a direct child of the root without onClear', () => {
+      const { container } = render(<ColorPicker value="#112233" onChange={() => {}} />)
+      const tabList = screen.getByRole('tablist')
+      expect(tabList.parentElement).toBe(container.querySelector('.pqc-root'))
+      expect(container.querySelector('.pqc-tabs-row')).toBeNull()
+   })
+
+   it('puts the button after the tablist, named "Clear color", in every mode', () => {
+      const { container } = render(<ColorPicker value="#112233" onChange={() => {}} onClear={() => {}} />)
+      const tabList = screen.getByRole('tablist')
+      expect(tabList.parentElement).toBe(container.querySelector('.pqc-tabs-row'))
+      expect(tabList.nextElementSibling).toBe(clearButton())
+      expect(tabList.contains(clearButton())).toBe(false)
+      expect(container.querySelector('.pqc-hex-row')?.contains(clearButton())).toBe(false)
+      expect(clearButton().getAttribute('aria-disabled')).toBeNull()
+      for (const name of ['rgb', 'hsl', 'cmyk', 'hex']) {
+         fireEvent.click(screen.getByRole('tab', { name }))
+         expect(clearButton()).toBeTruthy()
+      }
+   })
+
+   it('calls onClear once, with no onChange and no onColorCommitted', () => {
+      const { onChange, onCommit, onClear, view } = setup('#112233')
+      fireEvent.click(clearButton())
+      expect(onClear).toHaveBeenCalledTimes(1)
+      expect(onChange).not.toHaveBeenCalled()
+      expect(onCommit).not.toHaveBeenCalled()
+      expect(view.container.querySelector('.pqc-root--empty')).toBeTruthy()
+   })
+
+   it('keeps showing its color when the parent ignores onClear', () => {
+      const { onClear, view } = setup('#112233', { respond: false })
+      fireEvent.click(clearButton())
+      expect(onClear).toHaveBeenCalledTimes(1)
+      expect(view.container.querySelector('.pqc-root--empty')).toBeNull()
+      expect(hexField().value).toBe('112233')
+   })
+
+   it('commits a pending hex edit first, then calls onClear', () => {
+      const { log, onCommit, onClear } = setup('#112233')
+      act(() => hexField().focus())
+      fireEvent.change(hexField(), { target: { value: 'abc' } })
+      expect(log).toEqual([])
+      act(() => clearButton().focus())
+      fireEvent.click(clearButton())
+      expect(log).toEqual(['change', 'commit', 'clear'])
+      expect(onCommit).toHaveBeenCalledWith('#aabbcc', 'input')
+      expect(onClear).toHaveBeenCalledTimes(1)
+   })
+
+   it('keeps focus on the button after a clear', () => {
+      setup('#112233')
+      act(() => clearButton().focus())
+      fireEvent.click(clearButton())
+      expect(clearButton().getAttribute('aria-disabled')).toBe('true')
+      expect(document.activeElement).toBe(clearButton())
+   })
+
+   it('is aria-disabled and inert while there is no color', () => {
+      const { onClear } = setup(null)
+      const button = clearButton()
+      expect(button.getAttribute('aria-disabled')).toBe('true')
+      expect(button.disabled).toBe(false)
+      fireEvent.click(button)
+      expect(onClear).not.toHaveBeenCalled()
+   })
+
+   it('translates the name with labels and stays English otherwise', () => {
+      const { unmount } = render(<ColorPicker value="#112233" onChange={() => {}} onClear={() => {}} labels={{ clear: 'Effacer' }} />)
+      expect(screen.getByRole('button', { name: 'Effacer' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Clear color' })).toBeNull()
+      unmount()
+      render(<ColorPicker value="#112233" onChange={() => {}} onClear={() => {}} labels={{ red: 'Rouge' }} />)
+      expect(clearButton()).toBeTruthy()
+   })
+
+   it('accepts a full translation typed ColorPickerLabels without the clear entry', () => {
+      const full: ColorPickerLabels = {
+         saturationBrightness: 'SV', saturationBrightnessValue: (saturation, brightness) => `${saturation} ${brightness}`,
+         hue: 'Hue', opacity: 'Opacity', colorFormat: 'Format', hexInput: 'Hex', pickFromScreen: 'Pick', copyHex: 'Copy',
+         copied: 'Copied', red: 'Red', green: 'Green', blue: 'Blue', saturation: 'Saturation', lightness: 'Lightness',
+         cyan: 'Cyan', magenta: 'Magenta', yellow: 'Yellow', black: 'Black',
+      }
+      render(<ColorPicker value="#112233" onChange={() => {}} onClear={() => {}} labels={full} />)
+      expect(clearButton()).toBeTruthy()
+   })
+})

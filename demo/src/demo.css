@@ -98,6 +98,12 @@ body {
    border: 1px solid var(--demo-border);
 }
 
+/* No color: a dashed outline instead of a fill. */
+.demo-chip--empty {
+   border-style: dashed;
+   border-color: var(--demo-muted);
+}
+
 .demo-readout {
    display: grid;
    grid-template-columns: auto 1fr;

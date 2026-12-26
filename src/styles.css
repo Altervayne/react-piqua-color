@@ -265,6 +265,23 @@
    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
+/* Wraps the tab strip and the clear button; the strip takes the room the button leaves. */
+.pqc-tabs-row {
+   display: flex;
+   align-items: stretch;
+   gap: var(--pqc-_gap);
+}
+
+.pqc-tabs-row > .pqc-tabs {
+   flex: 1 1 0%;
+   min-width: 0;
+}
+
+/* The button matches the strip's height; its width stays the icon button's. */
+.pqc-tabs-row > .pqc-icon-btn {
+   height: auto;
+}
+
 /* ============== */
 /*  Mode content  */
 /* ============== */
@@ -322,7 +339,7 @@
    text-align: right;
 }
 
-/* Eyedropper / copy icon buttons in the hex row. */
+/* Eyedropper and copy buttons in the hex row, and the clear button beside the mode tabs. */
 .pqc-icon-btn {
    display: inline-flex;
    align-items: center;

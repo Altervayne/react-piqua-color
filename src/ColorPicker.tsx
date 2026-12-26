@@ -105,6 +105,9 @@ export function ColorPicker({
    // Source of truth. Avoids the prop→hex→derive feedback loop that causes
    // degenerate color conversions (e.g. hsl(*, *, 100%) always → [0,0,100]).
    const emittedHex = useRef(value)
+   // True when the color was edited since the last commit or external sync, so a
+   // slider blur with nothing to report stays silent.
+   const dirty = useRef(false)
    const [rgb, setRgb] = useState<[number, number, number]>(() => {
       const parsed = hexToRgba(value)
       return parsed ? [parsed[0], parsed[1], parsed[2]] : [249, 115, 22]
@@ -182,6 +185,15 @@ export function ColorPicker({
             setRgb([pr, pg, pb])
             if (alphaEnabled) setAlpha(pa)
             updateStickyRefs([pr, pg, pb])
+            // Re-baseline so a later external value equal to an older emission
+            // (pick A, app sets B, app sets A) still applies, and a blur does not
+            // commit the stale emission.
+            // A parent that only re-cases or re-formats our own emission is not an
+            // external edit, so it must not swallow the commit of a drag in progress.
+            const echoed = hexToRgba(emittedHex.current)
+            const sameColor = echoed !== null && echoed.every((part, index) => part === parsed[index])
+            emittedHex.current = value
+            if (!sameColor) dirty.current = false
          }
       }
    }, [value, alphaEnabled, updateStickyRefs])
@@ -200,6 +212,7 @@ export function ColorPicker({
    const emit = useCallback((newRgb: [number, number, number], owner: 'hsv' | 'hsl' | 'cmyk' | null = null, nextAlpha: number = alphaRef.current) => {
       const hex = alphaEnabled ? rgbaToHex(...newRgb, nextAlpha) : rgbToHex(...newRgb)
       emittedHex.current = hex
+      dirty.current = true
       setRgb(newRgb)
       if (nextAlpha !== alphaRef.current) setAlpha(nextAlpha)
       if (owner !== 'hsv')  syncHsvHue(newRgb)
@@ -208,10 +221,18 @@ export function ColorPicker({
       onChange(hex)
    }, [alphaEnabled, onChange, syncHsvHue, syncHsl, syncCmyk])
 
-   // Discrete commit of the last-emitted color, tagged with what triggered it.
-   const commit = useCallback((source: CommitSource) => {
-      onColorCommitted?.(emittedHex.current, source)
+   // Single exit for onColorCommitted: every commit settles the dirty flag.
+   const notifyCommitted = useCallback((hex: string, source: CommitSource) => {
+      dirty.current = false
+      onColorCommitted?.(hex, source)
    }, [onColorCommitted])
+
+   // Discrete commit of the last-emitted color, tagged with what triggered it.
+   // A slider commit (pointer-up or blur) with no edit since the last commit is skipped.
+   const commit = useCallback((source: CommitSource) => {
+      if (source === 'slider' && !dirty.current) return
+      notifyCommitted(emittedHex.current, source)
+   }, [notifyCommitted])
 
    // Swatch / recent click: apply the color (state + sticky refs + alpha) then
    // commit. A 6-digit swatch is fully opaque; an 8-digit one applies its alpha.
@@ -226,8 +247,8 @@ export function ColorPicker({
       if (alphaEnabled) setAlpha(pa)
       updateStickyRefs(newRgb)
       onChange(hex)
-      onColorCommitted?.(hex, source)
-   }, [alphaEnabled, onChange, onColorCommitted, updateStickyRefs])
+      notifyCommitted(hex, source)
+   }, [alphaEnabled, onChange, notifyCommitted, updateStickyRefs])
 
    // ====================
    //  SV square & hue bar
@@ -353,6 +374,10 @@ export function ColorPicker({
    // While the field is focused the user's typing is the source of truth — don't
    // let the live color clobber a half-typed entry (e.g. auto-fill 6 → 8 chars).
    const hexFocused = useRef(false)
+   // Set on a text edit and cleared on blur, so tabbing through an untouched field
+   // does not re-apply or commit its color. Not reset on focus: the typing handler
+   // re-focuses the field, which would wipe it.
+   const hexTouched = useRef(false)
    useEffect(() => { if (!hexFocused.current) setHexRaw(currentHex.replace('#', '')) }, [currentHex])
 
    // Parse a raw hex entry (shorthand included) and apply it. Complete lengths are
@@ -364,7 +389,7 @@ export function ColorPicker({
       const parsed = hexToRgba('#' + raw)
       if (!parsed) return false
       emit([parsed[0], parsed[1], parsed[2]], null, parsed[3])
-      if (recents) onColorCommitted?.(emittedHex.current, 'input')
+      if (recents) notifyCommitted(emittedHex.current, 'input')
       return true
    }
 
@@ -385,7 +410,7 @@ export function ColorPicker({
          if (parsed) {
             // Screen-picked colors are opaque; keep the user's current opacity.
             emit([parsed[0], parsed[1], parsed[2]], null, alphaRef.current)
-            onColorCommitted?.(emittedHex.current, 'eyedropper')
+            notifyCommitted(emittedHex.current, 'eyedropper')
          }
       } catch {
          // The user dismissed the picker (Esc) — nothing to do.
@@ -569,6 +594,7 @@ export function ColorPicker({
                         value={hexRaw}
                         onFocus={() => { hexFocused.current = true }}
                         onChange={event => {
+                           hexTouched.current = true
                            const inputElement = event.target
                            const cleaned = inputElement.value.replace(/[^0-9a-f]/gi, '').slice(0, alphaEnabled ? 8 : 6)
                            setHexRaw(cleaned)
@@ -586,7 +612,8 @@ export function ColorPicker({
                         onBlur={() => {
                            hexFocused.current = false
                            // Settle: expand shorthand / a 6-digit opaque entry and record it.
-                           commitHex(hexRaw, true)
+                           if (hexTouched.current) commitHex(hexRaw, true)
+                           hexTouched.current = false
                            setHexRaw(currentHex.replace('#', ''))
                         }}
                         maxLength={alphaEnabled ? 8 : 6}

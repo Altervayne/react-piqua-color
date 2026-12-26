@@ -273,3 +273,154 @@ describe('ColorPicker — onColorCommitted source', () => {
       delete window.EyeDropper
    })
 })
+
+describe('ColorPicker — tabbing through fields does not change or commit', () => {
+   function setup(initial = '#123457') {
+      const onChange = vi.fn()
+      const onCommit = vi.fn()
+      const ui = (value: string) => <ColorPicker value={value} onChange={onChange} onColorCommitted={onCommit} />
+      const view = render(ui(initial))
+      return { onChange, onCommit, ui, rerender: (value: string) => view.rerender(ui(value)) }
+   }
+
+   // A drag needs a measurable track and pointer capture, neither of which jsdom provides.
+   function prepareTrack(element: HTMLElement) {
+      element.setPointerCapture = vi.fn()
+      element.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 10 }) as DOMRect
+   }
+
+   it('leaves an HSL number box untouched on focus then blur', () => {
+      const { onChange, onCommit } = setup()
+      fireEvent.click(screen.getByRole('tab', { name: 'hsl' }))
+      for (const name of ['Hue', 'Saturation', 'Lightness']) {
+         const input = screen.getByRole('textbox', { name })
+         fireEvent.focus(input)
+         fireEvent.blur(input)
+      }
+      expect(onChange).not.toHaveBeenCalled()
+      expect(onCommit).not.toHaveBeenCalled()
+   })
+
+   it('leaves a CMYK number box untouched on focus then blur', () => {
+      const { onChange, onCommit } = setup()
+      fireEvent.click(screen.getByRole('tab', { name: 'cmyk' }))
+      const input = screen.getByRole('textbox', { name: 'Cyan' })
+      fireEvent.focus(input)
+      fireEvent.blur(input)
+      expect(onChange).not.toHaveBeenCalled()
+      expect(onCommit).not.toHaveBeenCalled()
+   })
+
+   it('does not call back when the typed number equals the current one or is not a number', () => {
+      const { onChange, onCommit } = setup()
+      fireEvent.click(screen.getByRole('tab', { name: 'rgb' }))
+      const input = screen.getByRole('textbox', { name: 'Red' }) as HTMLInputElement // #12 = 18
+      fireEvent.change(input, { target: { value: '18' } })
+      fireEvent.blur(input)
+      fireEvent.change(input, { target: { value: 'abc' } })
+      fireEvent.blur(input)
+      expect(input.value).toBe('18')
+      expect(onChange).not.toHaveBeenCalled()
+      expect(onCommit).not.toHaveBeenCalled()
+   })
+
+   it('still applies and commits once a different number is typed', () => {
+      const { onChange, onCommit } = setup()
+      fireEvent.click(screen.getByRole('tab', { name: 'hsl' }))
+      const input = screen.getByRole('textbox', { name: 'Saturation' })
+      fireEvent.change(input, { target: { value: '50' } })
+      fireEvent.blur(input)
+      expect(onChange).toHaveBeenCalledTimes(1)
+      expect(onCommit).toHaveBeenCalledTimes(1)
+      expect(onCommit).toHaveBeenCalledWith(expect.any(String), 'input')
+   })
+
+   it('shows the app-set color again after A -> B -> A', () => {
+      const { rerender } = setup('#112233')
+      const hex = screen.getByPlaceholderText('rrggbb') as HTMLInputElement
+      fireEvent.change(hex, { target: { value: '445566' } }) // the picker emits A
+      fireEvent.blur(hex) // a focused field keeps its typed text
+      rerender('#445566')
+      rerender('#778899')
+      expect(hex.value).toBe('778899')
+      rerender('#445566')
+      expect(hex.value).toBe('445566')
+   })
+
+   it('does not commit a stale color when a slider blurs after an external change', () => {
+      const { onCommit, rerender } = setup('#112233')
+      const sv = screen.getByRole('slider', { name: 'Saturation and brightness' })
+      fireEvent.keyDown(sv, { key: 'ArrowRight' })
+      fireEvent.blur(sv)
+      expect(onCommit).toHaveBeenCalledTimes(1)
+
+      fireEvent.keyDown(sv, { key: 'ArrowRight' })
+      rerender('#778899')
+      fireEvent.blur(sv)
+      expect(onCommit).toHaveBeenCalledTimes(1)
+   })
+
+   it('commits a slider once per edit session, not on a blur without edits', () => {
+      const { onCommit } = setup()
+      const sv = screen.getByRole('slider', { name: 'Saturation and brightness' })
+      fireEvent.blur(sv)
+      expect(onCommit).not.toHaveBeenCalled()
+
+      fireEvent.keyDown(sv, { key: 'ArrowRight' })
+      fireEvent.blur(sv)
+      expect(onCommit).toHaveBeenCalledTimes(1)
+      expect(onCommit).toHaveBeenLastCalledWith(expect.any(String), 'slider')
+
+      fireEvent.blur(sv)
+      expect(onCommit).toHaveBeenCalledTimes(1)
+   })
+
+   it('commits a drag once on pointer-up and not again on the following blur', () => {
+      const { onChange, onCommit } = setup()
+      const hue = screen.getByRole('slider', { name: 'Hue' })
+      prepareTrack(hue)
+      fireEvent.pointerDown(hue, { clientX: 50, buttons: 1 })
+      expect(onChange).toHaveBeenCalledTimes(1)
+      fireEvent.pointerUp(hue)
+      expect(onCommit).toHaveBeenCalledTimes(1)
+      fireEvent.blur(hue)
+      expect(onCommit).toHaveBeenCalledTimes(1)
+   })
+
+   it('still commits a drag when the parent only re-cases the emitted value', () => {
+      const { onChange, onCommit, rerender } = setup('#aabbcc')
+      const hue = screen.getByRole('slider', { name: 'Hue' })
+      prepareTrack(hue)
+      fireEvent.pointerDown(hue, { clientX: 50, buttons: 1 })
+      const emitted = onChange.mock.calls[0][0] as string
+      expect(emitted.toUpperCase()).not.toBe(emitted)
+      rerender(emitted.toUpperCase())
+      fireEvent.pointerUp(hue)
+      expect(onCommit).toHaveBeenCalledTimes(1)
+   })
+
+   it('leaves the hex field untouched on focus then blur', () => {
+      const { onChange, onCommit } = setup()
+      const hex = screen.getByPlaceholderText('rrggbb')
+      fireEvent.focus(hex)
+      fireEvent.blur(hex)
+      expect(onChange).not.toHaveBeenCalled()
+      expect(onCommit).not.toHaveBeenCalled()
+   })
+
+   it('commits once on blur after a shorthand or a full-length hex entry', () => {
+      const { onCommit } = setup()
+      const hex = screen.getByPlaceholderText('rrggbb')
+      fireEvent.focus(hex)
+      fireEvent.change(hex, { target: { value: 'f80' } })
+      fireEvent.blur(hex)
+      expect(onCommit).toHaveBeenCalledTimes(1)
+      expect(onCommit).toHaveBeenLastCalledWith('#ff8800', 'input')
+
+      fireEvent.focus(hex)
+      fireEvent.change(hex, { target: { value: '112233' } })
+      fireEvent.blur(hex)
+      expect(onCommit).toHaveBeenCalledTimes(2)
+      expect(onCommit).toHaveBeenLastCalledWith('#112233', 'input')
+   })
+})

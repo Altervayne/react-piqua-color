@@ -26,8 +26,13 @@ export function ChannelRow({ label, labelColor, ariaLabel, value, min, max, grad
 
    function commit(rawValue: string) {
       const parsedValue = parseInt(rawValue, 10)
-      if (!isNaN(parsedValue)) onChange(Math.max(min, Math.min(max, parsedValue)))
       setRawInput(String(value))
+      if (isNaN(parsedValue)) return
+      // An unchanged number must not call back: HSL / CMYK show rounded values, and
+      // converting one back to RGB shifts the color just from tabbing through.
+      const nextValue = Math.max(min, Math.min(max, parsedValue))
+      if (nextValue === value) return
+      onChange(nextValue)
       onCommit?.('input')
    }
 

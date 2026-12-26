@@ -41,23 +41,42 @@
    --pqc-_focus-width:  var(--pqc-focus-width,  2px);
    --pqc-_checker:      var(--pqc-checker,      #c9ccd1); /* transparency checkerboard tint */
 
-   /* Channel letters (R G B / H S L / C M Y K); defaults reach 4.5:1 on #fff */
+   /* Channel letters (R G B / H S L / C M Y K). H S L K follow the muted color. The
+      colored letters here are fixed light-theme fallbacks (4.5:1 on #fff) for
+      browsers without color-mix; the block below replaces them with theme-aware
+      mixes. */
    --pqc-_label-r: var(--pqc-label-r, #c62828);
    --pqc-_label-g: var(--pqc-label-g, #2e7d32);
    --pqc-_label-b: var(--pqc-label-b, #1565c0);
-   --pqc-_label-h: var(--pqc-label-h, #595959);
-   --pqc-_label-s: var(--pqc-label-s, #595959);
-   --pqc-_label-l: var(--pqc-label-l, #595959);
+   --pqc-_label-h: var(--pqc-label-h, var(--pqc-_muted));
+   --pqc-_label-s: var(--pqc-label-s, var(--pqc-_muted));
+   --pqc-_label-l: var(--pqc-label-l, var(--pqc-_muted));
    --pqc-_label-c: var(--pqc-label-c, #007d89);
    --pqc-_label-m: var(--pqc-label-m, #ad1457);
    --pqc-_label-y: var(--pqc-label-y, #8a6a00);
-   --pqc-_label-k: var(--pqc-label-k, #555555);
+   --pqc-_label-k: var(--pqc-label-k, var(--pqc-_muted));
 
    display: flex;
    flex-direction: column;
    gap: var(--pqc-_gap);
    user-select: none;
    -webkit-user-select: none;
+}
+
+/* Each colored letter is its hue mixed with the text color, so it darkens on light
+   themes and lightens on dark ones with no preset. The percentages are the most hue
+   that still reaches 4.5:1 on a white, #2a2d31, #1a1d21 and #121212 background. Kept
+   in @supports because a var() holding an unsupported color-mix is invalid at
+   computed time and would drop the color instead of falling back. */
+@supports (color: color-mix(in srgb, red, blue)) {
+   :where(.pqc-root) {
+      --pqc-_label-r: var(--pqc-label-r, color-mix(in srgb, #e53935 65%, var(--pqc-_text)));
+      --pqc-_label-g: var(--pqc-label-g, color-mix(in srgb, #00c853 60%, var(--pqc-_text)));
+      --pqc-_label-b: var(--pqc-label-b, color-mix(in srgb, #2979ff 75%, var(--pqc-_text)));
+      --pqc-_label-c: var(--pqc-label-c, color-mix(in srgb, #00bcd4 60%, var(--pqc-_text)));
+      --pqc-_label-m: var(--pqc-label-m, color-mix(in srgb, #e91e63 60%, var(--pqc-_text)));
+      --pqc-_label-y: var(--pqc-label-y, color-mix(in srgb, #ffc107 50%, var(--pqc-_text)));
+   }
 }
 
 .pqc-root *,
@@ -506,14 +525,18 @@
    --pqc-border: #3a3d42;
    --pqc-thumb-ring: #e6e8eb;
    --pqc-checker: #3f434a;
-   --pqc-label-r: #f06969;
-   --pqc-label-g: #55aa55;
-   --pqc-label-b: #5599ff;
-   --pqc-label-h: #aaaaaa;
-   --pqc-label-s: #aaaaaa;
-   --pqc-label-l: #aaaaaa;
-   --pqc-label-c: #22c8d8;
-   --pqc-label-m: #ec62b1;
-   --pqc-label-y: #c8b800;
-   --pqc-label-k: #949494;
+}
+
+/* Without color-mix the colored letters would stay at their dark light-theme
+   fallbacks, so the preset sets readable ones. Elsewhere the mix derives them
+   from --pqc-text and the neutrals from --pqc-muted. */
+@supports not (color: color-mix(in srgb, red, blue)) {
+   .pqc-dark {
+      --pqc-label-r: #f06969;
+      --pqc-label-g: #55aa55;
+      --pqc-label-b: #5599ff;
+      --pqc-label-c: #22c8d8;
+      --pqc-label-m: #ec62b1;
+      --pqc-label-y: #c8b800;
+   }
 }

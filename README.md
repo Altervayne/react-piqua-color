@@ -242,13 +242,16 @@ Fine-tune by overriding individual tokens after the class, e.g.
 | `--pqc-swatch-size` | `1.25rem`          | Size of the swatch / recent squares.             |
 | `--pqc-focus-width` | `2px`              | Width of the keyboard focus rings.               |
 | `--pqc-checker`     | `#c9ccd1`          | Tint of the transparency checkerboard.           |
-| `--pqc-label-r` ... | see below          | Color of one channel letter (see the list below). |
+| `--pqc-label-r` ... | follows the theme  | Color of one channel letter (see the list below). |
 
 The channel letters have one token each: `--pqc-label-r`, `-g`, `-b` (RGB),
-`-h`, `-s`, `-l` (HSL) and `-c`, `-m`, `-y`, `-k` (CMYK). The light defaults meet
-a 4.5:1 contrast ratio on white, and `pqc-dark` sets lighter values that do the
-same on its dark surfaces. Override them on the picker or an ancestor like any
-other token.
+`-h`, `-s`, `-l` (HSL) and `-c`, `-m`, `-y`, `-k` (CMYK). By default they follow
+your theme: H, S, L and K use `--pqc-muted`, and R, G, B, C, M and Y mix their
+hue with `--pqc-text`, so they darken on light themes and lighten on dark ones
+without `pqc-dark`. The defaults meet a 4.5:1 contrast ratio on a white background
+and on the `pqc-dark` surfaces. Set a token on the picker or an ancestor to pin a
+letter to one color. Browsers without `color-mix` get fixed light-theme colors
+(lighter ones under `pqc-dark`).
 
 The hex field and the number boxes draw a focus ring in `--pqc-accent`, sized by
 `--pqc-focus-width`.

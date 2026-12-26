@@ -90,6 +90,7 @@ case-insensitively and shorthand-aware, respecting alpha when `alpha` is on).
 | `className`        | `string`                    | no       | Appended to the root's class, alongside `pqc-root`.                                          |
 | `style`            | `React.CSSProperties`       | no       | Merged onto the root's inline style, handy for setting `--pqc-*` tokens inline.              |
 | `classNames`       | `ColorPickerClassNames`     | no       | Extra classes for individual parts (see [Part-level classes](#part-level-classes)).          |
+| `labels`           | `Partial<ColorPickerLabels>`| no       | Accessible names, for translation (see [Localization](#localization)).                       |
 
 ## Commit source
 
@@ -160,8 +161,37 @@ Every control is keyboard operable and labelled for assistive tech:
 Sliders expose `role="slider"` with live `aria-valuetext` (percentages, degrees),
 the tabs are a proper `role="tablist"`, and the swatch rows are labelled groups.
 Focus rings appear for keyboard users only. Continuous edits fire `onChange`; the
-discrete `onColorCommitted` fires once when a control is released or left (handy for
-a recents list).
+discrete `onColorCommitted` fires once when a control that was edited is released or
+left (handy for a recents list); tabbing through a field without changing it fires
+nothing. Accessible names can be translated with [`labels`](#localization).
+
+## Localization
+
+The names a screen reader announces are English by default. Pass `labels` to translate
+them; any entry you leave out keeps its English default, and the `ColorPickerLabels`
+type is exported so TypeScript can flag a missing entry in a full translation:
+
+```tsx
+import { ColorPicker, type ColorPickerLabels } from 'react-piqua-color'
+
+const fr: ColorPickerLabels = {
+   saturationBrightness: 'Saturation et luminosite',
+   saturationBrightnessValue: (s, b) => `Saturation ${s} %, luminosite ${b} %`,
+   hue: 'Teinte', opacity: 'Opacite', colorFormat: 'Format de couleur',
+   hexInput: 'Couleur hexadecimale', pickFromScreen: "Prendre une couleur a l'ecran",
+   copyHex: "Copier l'hexadecimal", copied: 'Copie',
+   red: 'Rouge', green: 'Vert', blue: 'Bleu',
+   saturation: 'Saturation', lightness: 'Luminosite',
+   cyan: 'Cyan', magenta: 'Magenta', yellow: 'Jaune', black: 'Noir',
+}
+
+<ColorPicker value={color} onChange={setColor} labels={fr} swatchesLabel="Couleurs" recentLabel="Recentes" />
+```
+
+`hue` names both the hue bar and the HSL hue channel, and `hexInput` names the hex field
+(it had no name before). Visible text is not translated by `labels`: the mode tabs
+(`hex`, `rgb`, `hsl`, `cmyk`), the channel letters, and the hex placeholders. The two swatch
+row labels keep their own props.
 
 ## Theming
 

@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { useState } from 'react'
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import { ColorPicker } from './ColorPicker'
+import type { ColorPickerLabels } from './index'
 
 afterEach(cleanup)
 
@@ -422,5 +423,126 @@ describe('ColorPicker — tabbing through fields does not change or commit', () 
       fireEvent.blur(hex)
       expect(onCommit).toHaveBeenCalledTimes(2)
       expect(onCommit).toHaveBeenLastCalledWith('#112233', 'input')
+   })
+})
+
+describe('ColorPicker — labels', () => {
+   // A complete table typed against the public export: a missing key fails typecheck.
+   const FRENCH: ColorPickerLabels = {
+      saturationBrightness: 'Saturation et luminosite',
+      saturationBrightnessValue: (saturation, brightness) => `Saturation ${saturation} %, luminosite ${brightness} %`,
+      hue: 'Teinte',
+      opacity: 'Opacite',
+      colorFormat: 'Format de couleur',
+      hexInput: 'Couleur hexadecimale',
+      pickFromScreen: "Choisir une couleur a l'ecran",
+      copyHex: "Copier l'hexadecimal",
+      copied: 'Copie',
+      red: 'Rouge',
+      green: 'Vert',
+      blue: 'Bleu',
+      saturation: 'Saturation FR',
+      lightness: 'Luminosite',
+      cyan: 'Cyan FR',
+      magenta: 'Magenta FR',
+      yellow: 'Jaune',
+      black: 'Noir',
+   }
+
+   const ENGLISH_NAMES = [
+      'Saturation and brightness', 'Hue', 'Opacity', 'Color format', 'Hex color',
+      'Pick a color from the screen', 'Copy hex', 'Copied',
+      'Red', 'Green', 'Blue', 'Saturation', 'Lightness', 'Cyan', 'Magenta', 'Yellow', 'Black',
+   ]
+   const noEnglishNames = () => {
+      for (const name of ENGLISH_NAMES) expect(screen.queryByLabelText(name)).toBeNull()
+   }
+
+   // Both the slider and the number box of a channel row carry its name.
+   const expectChannels = (names: string[]) => {
+      for (const name of names) {
+         expect(screen.getByRole('slider', { name })).toBeTruthy()
+         expect(screen.getByRole('textbox', { name })).toBeTruthy()
+      }
+   }
+
+   function stubClipboard() {
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+   }
+
+   it('keeps today\'s English names, and names the hex field, without labels', async () => {
+      class FakeEyeDropper { open() { return Promise.resolve({ sRGBHex: '#00ff00' }) } }
+      window.EyeDropper = FakeEyeDropper
+      stubClipboard()
+      render(<ColorPicker value="#f97316" onChange={() => {}} alpha />)
+      const square = screen.getByRole('slider', { name: 'Saturation and brightness' })
+      expect(square.getAttribute('aria-valuetext')).toMatch(/^Saturation \d+%, brightness \d+%$/)
+      expect(screen.getByRole('slider', { name: 'Hue' })).toBeTruthy()
+      expect(screen.getByRole('slider', { name: 'Opacity' })).toBeTruthy()
+      expect(screen.getByRole('tablist', { name: 'Color format' })).toBeTruthy()
+      expect(screen.getByRole('textbox', { name: 'Hex color' })).toBeTruthy()
+      expect(await screen.findByRole('button', { name: 'Pick a color from the screen' })).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Copy hex' }))
+      expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy()
+
+      fireEvent.click(screen.getByRole('tab', { name: 'rgb' }))
+      expectChannels(['Red', 'Green', 'Blue'])
+      fireEvent.click(screen.getByRole('tab', { name: 'hsl' }))
+      expectChannels(['Saturation', 'Lightness'])
+      fireEvent.click(screen.getByRole('tab', { name: 'cmyk' }))
+      expectChannels(['Cyan', 'Magenta', 'Yellow', 'Black'])
+      delete window.EyeDropper
+   })
+
+   it('announces every control in the supplied language and no English name remains', async () => {
+      class FakeEyeDropper { open() { return Promise.resolve({ sRGBHex: '#00ff00' }) } }
+      window.EyeDropper = FakeEyeDropper
+      stubClipboard()
+      render(<ColorPicker value="#f97316" onChange={() => {}} alpha labels={FRENCH} />)
+      const square = screen.getByRole('slider', { name: FRENCH.saturationBrightness })
+      expect(square.getAttribute('aria-valuetext')).toMatch(/^Saturation \d+ %, luminosite \d+ %$/)
+      expect(screen.getByRole('slider', { name: FRENCH.hue })).toBeTruthy()
+      expect(screen.getByRole('slider', { name: FRENCH.opacity })).toBeTruthy()
+      expect(screen.getByRole('tablist', { name: FRENCH.colorFormat })).toBeTruthy()
+      expect(screen.getByRole('textbox', { name: FRENCH.hexInput })).toBeTruthy()
+      expect(await screen.findByRole('button', { name: FRENCH.pickFromScreen })).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: FRENCH.copyHex }))
+      expect(await screen.findByRole('button', { name: FRENCH.copied })).toBeTruthy()
+      noEnglishNames()
+
+      fireEvent.click(screen.getByRole('tab', { name: 'rgb' }))
+      expectChannels([FRENCH.red, FRENCH.green, FRENCH.blue])
+      noEnglishNames()
+      fireEvent.click(screen.getByRole('tab', { name: 'hsl' }))
+      expectChannels([FRENCH.saturation, FRENCH.lightness])
+      noEnglishNames()
+      fireEvent.click(screen.getByRole('tab', { name: 'cmyk' }))
+      expectChannels([FRENCH.cyan, FRENCH.magenta, FRENCH.yellow, FRENCH.black])
+      noEnglishNames()
+      delete window.EyeDropper
+   })
+
+   it('overrides only the entries supplied', () => {
+      render(<ColorPicker value="#f97316" onChange={() => {}} labels={{ red: 'Rouge' }} />)
+      fireEvent.click(screen.getByRole('tab', { name: 'rgb' }))
+      expectChannels(['Rouge', 'Green', 'Blue'])
+      expect(screen.queryByLabelText('Red')).toBeNull()
+      expect(screen.getByRole('slider', { name: 'Hue' })).toBeTruthy()
+      expect(screen.getByRole('tablist', { name: 'Color format' })).toBeTruthy()
+   })
+
+   it('falls back to English for an entry set to undefined', () => {
+      render(<ColorPicker value="#f97316" onChange={() => {}} labels={{ hue: undefined }} />)
+      expect(screen.getByRole('slider', { name: 'Hue' })).toBeTruthy()
+   })
+
+   it('names the hue bar and the HSL hue channel from the same entry', () => {
+      render(<ColorPicker value="#f97316" onChange={() => {}} labels={{ hue: 'Teinte' }} />)
+      fireEvent.click(screen.getByRole('tab', { name: 'hsl' }))
+      // Hue bar plus the HSL channel slider, and the channel's number box.
+      expect(screen.getAllByRole('slider', { name: 'Teinte' }).length).toBe(2)
+      expect(screen.getByRole('textbox', { name: 'Teinte' })).toBeTruthy()
+      expect(screen.queryByLabelText('Hue')).toBeNull()
    })
 })

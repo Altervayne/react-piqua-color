@@ -3,7 +3,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { useEffect, useState } from 'react'
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react'
 import { ColorPicker } from './ColorPicker'
-import { hexToRgb, rgbToHsv } from './color'
+import { hexToRgb } from './color'
 import type { ColorPickerLabels } from './index'
 
 afterEach(cleanup)
@@ -389,6 +389,19 @@ describe('ColorPicker — tabbing through fields does not change or commit', () 
       expect(onCommit).toHaveBeenCalledTimes(1)
    })
 
+   it('keeps the remembered saturation steady when the parent re-cases every emission', () => {
+      const { onChange, rerender } = setup('#0a0b0c')
+      const square = screen.getByRole('slider', { name: 'Saturation and brightness' })
+      const saturationOf = () => Number(/Saturation (\d+)%/.exec(square.getAttribute('aria-valuetext') ?? '')?.[1])
+      const start = saturationOf()
+      for (let press = 1; press <= 6; press++) {
+         fireEvent.keyDown(square, { key: 'ArrowRight' })
+         const last = onChange.mock.calls[onChange.mock.calls.length - 1]?.[0] as string | undefined
+         if (last) rerender(last.toUpperCase())
+         expect(saturationOf()).toBe(start + press)
+      }
+   })
+
    it('still commits a drag when the parent only re-cases the emitted value', () => {
       const { onChange, onCommit, rerender } = setup('#aabbcc')
       const hue = screen.getByRole('slider', { name: 'Hue' })
@@ -437,48 +450,101 @@ describe('ColorPicker — keyboard on the square and sliders', () => {
    }
 
    const lastHex = (onChange: ReturnType<typeof vi.fn>) => onChange.mock.lastCall?.[0] as string | undefined
+   const percents = (square: HTMLElement) => {
+      const [saturation, brightness] = square.getAttribute('aria-valuetext')!.match(/\d+/g)!.map(Number)
+      return { saturation, brightness }
+   }
 
    describe('square arrows on dark colors', () => {
-      it('moves the color on every ArrowRight press from #050403', () => {
+      const hexText = () => (screen.getByRole('textbox', { name: 'Hex color' }) as HTMLInputElement).value
+      const emitted = (onChange: ReturnType<typeof vi.fn>) => onChange.mock.calls.map(call => call[0] as string)
+
+      it('steps without bouncing from #050403 and walks back to it', () => {
          const { onChange, square } = setup('#050403')
-         let previous = '#050403'
-         for (let press = 1; press <= 6; press++) {
+         for (let press = 0; press < 8; press++) fireEvent.keyDown(square, { key: 'ArrowRight' })
+         const forward = emitted(onChange)
+         // Saturation only rises, so green + blue only falls and no color is visited twice.
+         const lows = forward.map(hex => hexToRgb(hex)![1] + hexToRgb(hex)![2])
+         for (let index = 1; index < lows.length; index++) expect(lows[index]).toBeLessThanOrEqual(lows[index - 1])
+         expect(new Set(forward).size).toBe(forward.length)
+
+         for (let press = 0; press < 8; press++) fireEvent.keyDown(square, { key: 'ArrowLeft' })
+         expect(hexText()).toBe('050403')
+      })
+
+      it('moves the thumb one percent per press even when the color does not change', () => {
+         const { onChange, square } = setup('#050403')
+         const start = percents(square)
+         for (let press = 1; press <= 8; press++) {
             fireEvent.keyDown(square, { key: 'ArrowRight' })
-            expect(onChange).toHaveBeenCalledTimes(press)
-            expect(lastHex(onChange)).not.toBe(previous)
-            previous = lastHex(onChange) as string
+            expect(percents(square)).toEqual({ saturation: start.saturation + press, brightness: start.brightness })
+         }
+         // Fewer emissions than presses: some presses only moved the thumb.
+         expect(onChange.mock.calls.length).toBeLessThan(8)
+         for (let press = 1; press <= 8; press++) fireEvent.keyDown(square, { key: 'ArrowLeft' })
+         expect(percents(square)).toEqual(start)
+      })
+
+      it('steps brightness without bouncing from #050403 and walks back to it', () => {
+         const { onChange, square } = setup('#050403')
+         const start = percents(square)
+         for (let press = 1; press <= 6; press++) {
+            fireEvent.keyDown(square, { key: 'ArrowUp' })
+            expect(percents(square).brightness).toBe(start.brightness + press)
+         }
+         const forward = emitted(onChange)
+         const totals = forward.map(hex => hexToRgb(hex)!.reduce((sum, channel) => sum + channel, 0))
+         for (let index = 1; index < totals.length; index++) expect(totals[index]).toBeGreaterThanOrEqual(totals[index - 1])
+         expect(new Set(forward).size).toBe(forward.length)
+
+         for (let press = 1; press <= 6; press++) fireEvent.keyDown(square, { key: 'ArrowDown' })
+         expect(hexText()).toBe('050403')
+         expect(percents(square)).toEqual(start)
+      })
+
+      it('reports a color only when the hex changes, never a repeat or a step back', () => {
+         const { onChange, square } = setup('#050403')
+         const start = percents(square)
+         let previous = '050403'
+         for (let press = 1; press <= 12; press++) {
+            const calls = onChange.mock.calls.length
+            fireEvent.keyDown(square, { key: 'ArrowRight' })
+            expect(percents(square).saturation).toBe(start.saturation + press)
+            const changed = hexText() !== previous
+            expect(onChange.mock.calls.length).toBe(calls + (changed ? 1 : 0))
+            if (changed) expect(lastHex(onChange)).toBe(`#${hexText()}`)
+            previous = hexText()
          }
       })
 
-      it('moves back with ArrowLeft and moves on Shift+ArrowRight', () => {
-         const { onChange, square } = setup('#050403')
-         fireEvent.keyDown(square, { key: 'ArrowRight' })
-         const stepped = lastHex(onChange)
-         fireEvent.keyDown(square, { key: 'ArrowLeft' })
-         expect(onChange).toHaveBeenCalledTimes(2)
-         expect(lastHex(onChange)).not.toBe(stepped)
-
+      it('moves back with ArrowLeft and ten percent with Shift+ArrowRight', () => {
+         const { square } = setup('#050403')
+         const start = percents(square)
          fireEvent.keyDown(square, { key: 'ArrowRight', shiftKey: true })
-         expect(onChange).toHaveBeenCalledTimes(3)
-         expect(lastHex(onChange)).not.toBe('#050403')
+         expect(percents(square).saturation).toBe(start.saturation + 10)
+         fireEvent.keyDown(square, { key: 'ArrowLeft', shiftKey: true })
+         expect(percents(square)).toEqual(start)
+         expect(hexText()).toBe('050403')
       })
 
-      it('changes the color or sits at a bound for ArrowRight and ArrowUp on dark colors', () => {
+      it('moves the thumb on every press of either axis, and reports only a changed color', () => {
          for (const start of ['#050403', '#010101', '#0a0502', '#1a1000']) {
             for (const key of ['ArrowRight', 'ArrowUp']) {
                const { onChange, square, view } = setup(start)
-               let previous = start
+               let previous = start.slice(1)
+               let before = percents(square)
                for (let press = 0; press < 5; press++) {
                   const calls = onChange.mock.calls.length
                   fireEvent.keyDown(square, { key })
-                  if (onChange.mock.calls.length === calls) {
-                     // No emission is only legal where the axis cannot move the color.
-                     const [, saturation, value] = rgbToHsv(...(hexToRgb(previous) as [number, number, number]))
-                     expect(key === 'ArrowRight' ? saturation === 100 || value === 0 : value === 100).toBe(true)
-                  } else {
-                     expect(lastHex(onChange)).not.toBe(previous)
-                     previous = lastHex(onChange) as string
-                  }
+                  const after = percents(square)
+                  const bound = key === 'ArrowRight' ? before.saturation === 100 : before.brightness === 100
+                  expect(after).toEqual(bound ? before : {
+                     saturation: before.saturation + (key === 'ArrowRight' ? 1 : 0),
+                     brightness: before.brightness + (key === 'ArrowUp' ? 1 : 0),
+                  })
+                  expect(onChange.mock.calls.length).toBe(calls + (hexText() === previous ? 0 : 1))
+                  previous = hexText()
+                  before = after
                }
                view.unmount()
             }
@@ -499,6 +565,63 @@ describe('ColorPicker — keyboard on the square and sliders', () => {
          fireEvent.keyDown(red.square, { key: 'ArrowRight' })
          fireEvent.blur(red.square)
          expect(red.onCommit).not.toHaveBeenCalled()
+      })
+   })
+
+   describe('square remembers saturation and brightness', () => {
+
+      it('moves the thumb on a press that leaves the hex alone, without onChange or a commit', () => {
+         const { onChange, onCommit, square } = setup('#050403')
+         const start = percents(square)
+         fireEvent.keyDown(square, { key: 'ArrowRight' })
+         expect(percents(square)).toEqual({ ...start, saturation: start.saturation + 1 })
+         expect(onChange).not.toHaveBeenCalled()
+         fireEvent.keyUp(square, { key: 'ArrowRight' })
+         fireEvent.blur(square)
+         expect(onCommit).not.toHaveBeenCalled()
+      })
+
+      it('keeps the remembered values through an alpha-only edit', () => {
+         const { onChange, square } = setup('#050403ff', true)
+         const start = percents(square)
+         for (let press = 0; press < 3; press++) fireEvent.keyDown(square, { key: 'ArrowRight' })
+         fireEvent.keyDown(screen.getByRole('slider', { name: 'Opacity' }), { key: 'ArrowLeft' })
+         expect(onChange).toHaveBeenLastCalledWith(expect.stringMatching(/fc$/))
+         expect(percents(square)).toEqual({ ...start, saturation: start.saturation + 3 })
+         fireEvent.keyDown(square, { key: 'ArrowRight' })
+         expect(percents(square)).toEqual({ ...start, saturation: start.saturation + 4 })
+      })
+
+      it('resyncs from an external value change', () => {
+         const onChange = vi.fn()
+         const view = render(<ColorPicker value="#050403" onChange={onChange} />)
+         const square = screen.getByRole('slider', { name: 'Saturation and brightness' })
+         for (let press = 0; press < 3; press++) fireEvent.keyDown(square, { key: 'ArrowRight' })
+         view.rerender(<ColorPicker value="#336699" onChange={onChange} />)
+         expect(percents(square)).toEqual({ saturation: 67, brightness: 60 })
+         fireEvent.keyDown(square, { key: 'ArrowRight' })
+         expect(percents(square)).toEqual({ saturation: 68, brightness: 60 })
+      })
+
+      it('steps from the values a pointer pick set', () => {
+         const { onChange, square } = setup('#336699')
+         square.setPointerCapture = vi.fn()
+         square.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect
+         fireEvent.pointerDown(square, { clientX: 30, clientY: 90, buttons: 1 })
+         expect(onChange).toHaveBeenCalledTimes(1)
+         expect(percents(square)).toEqual({ saturation: 30, brightness: 10 })
+         fireEvent.keyDown(square, { key: 'ArrowRight' })
+         fireEvent.keyDown(square, { key: 'ArrowUp' })
+         expect(percents(square)).toEqual({ saturation: 31, brightness: 11 })
+      })
+
+      it('sets saturation to its bounds with Home and End and keeps brightness', () => {
+         const { square } = setup('#050403')
+         const start = percents(square)
+         fireEvent.keyDown(square, { key: 'End' })
+         expect(percents(square)).toEqual({ ...start, saturation: 100 })
+         fireEvent.keyDown(square, { key: 'Home' })
+         expect(percents(square)).toEqual({ ...start, saturation: 0 })
       })
    })
 

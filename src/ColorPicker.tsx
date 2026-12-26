@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/refs --
-   Sticky-ref pattern: stickyHsvHue, stickyHslHue/Saturation, stickyCmykCyan/
+   Sticky-ref pattern: stickyHsvHue/Saturation/Value, stickyHslHue/Saturation, stickyCmykCyan/
    Magenta/Yellow are deliberately read during render to drive thumb positions
    and channel gradients. Re-renders are always triggered by setRgb() in event
    handlers, so the values are current. The refs intentionally bypass the RGB
@@ -215,18 +215,25 @@ export function ColorPicker({
    const alphaRef = useRef(alpha)
    useEffect(() => { alphaRef.current = alpha }, [alpha])
 
+   // Mirrors `rgb` so `emit` can tell an alpha-only edit without being recreated per color change.
+   const rgbRef = useRef(rgb)
+   useEffect(() => { rgbRef.current = rgb }, [rgb])
+
    const [red, green, blue]     = rgb
-   const [, hsvSaturation, hsvValue] = rgbToHsv(red, green, blue)
    const [,, hslLightness]      = rgbToHsl(red, green, blue)
    const [cyan, magenta, yellow, black] = rgbToCmyk(red, green, blue)
 
    // ============
    //  Sticky refs
    // ============
-   // Preserve hue/saturation through degenerate colors (black, white, gray).
+   // Preserve hue/saturation through degenerate colors (black, white, gray). HSV
+   // saturation and brightness are held too: a rounded RGB cannot carry them on
+   // dark colors, where one percent of either is less than one RGB level.
    // Only updated explicitly in onChange handlers and on external value changes,
    // never from derived RGB round-trips, which introduce rounding drift.
    const stickyHsvHue        = useRef(rgbToHsv(red, green, blue)[0])
+   const stickyHsvSaturation = useRef(rgbToHsv(red, green, blue)[1])
+   const stickyHsvValue      = useRef(rgbToHsv(red, green, blue)[2])
    const stickyHslHue        = useRef(rgbToHsl(red, green, blue)[0])
    const stickyHslSaturation = useRef(rgbToHsl(red, green, blue)[1])
    const stickyCmykCyan      = useRef(cyan)
@@ -235,11 +242,14 @@ export function ColorPicker({
 
    // Refresh one color space's sticky refs from an RGB triple. Degenerate
    // components (gray → no hue, black → no CMYK color) are left untouched so the
-   // preserved value survives. These read authoritative RGB, never a ref's own
-   // round-tripped output, so repeated calls don't drift.
-   const syncHsvHue = useCallback((rgb: [number, number, number]) => {
+   // preserved value survives (black has no saturation either). These read
+   // authoritative RGB, never a ref's own round-tripped output, so repeated calls
+   // don't drift.
+   const syncHsv = useCallback((rgb: [number, number, number]) => {
       const [newHue, newSaturation, newValue] = rgbToHsv(...rgb)
       if (newSaturation > 0 && newValue > 0) stickyHsvHue.current = newHue
+      if (newValue > 0) stickyHsvSaturation.current = newSaturation
+      stickyHsvValue.current = newValue
    }, [])
    const syncHsl = useCallback((rgb: [number, number, number]) => {
       const [newHue, newSaturation, newLightness] = rgbToHsl(...rgb)
@@ -260,10 +270,10 @@ export function ColorPicker({
    // Refresh every sticky ref — for a color that arrives wholesale (external prop,
    // swatch/recent click, hex/RGB entry) with no single channel being dragged.
    const updateStickyRefs = useCallback((parsed: [number, number, number]) => {
-      syncHsvHue(parsed)
+      syncHsv(parsed)
       syncHsl(parsed)
       syncCmyk(parsed)
-   }, [syncHsvHue, syncHsl, syncCmyk])
+   }, [syncHsv, syncHsl, syncCmyk])
 
    // Only sync from external prop changes, not our own emissions.
    // Also update sticky refs (and alpha) from the new external color.
@@ -282,22 +292,26 @@ export function ColorPicker({
          const parsed = hexToRgba(value)
          if (parsed) {
             const [pr, pg, pb, pa] = parsed
-            // Deliberate: pull the external controlled value into our RGB source
-            // of truth. Guarded by the emittedHex check so our own emissions
-            // don't loop back through here.
-            // eslint-disable-next-line react-hooks/set-state-in-effect
-            setRgb([pr, pg, pb])
-            if (alphaEnabled) setAlpha(pa)
-            updateStickyRefs([pr, pg, pb])
+            // A parent that only re-cases or re-formats our own emission is not an
+            // external edit: it must not swallow the commit of a drag in progress,
+            // nor collapse the remembered hue, saturation and brightness to rounded ones.
+            const echoed = hexToRgba(emittedHex.current ?? '')
+            const sameColor = echoed !== null && echoed.every((part, index) => part === parsed[index])
+            if (!sameColor) {
+               // Deliberate: pull the external controlled value into our RGB source
+               // of truth. Guarded by the emittedHex check so our own emissions
+               // don't loop back through here.
+               /* eslint-disable react-hooks/set-state-in-effect */
+               setRgb([pr, pg, pb])
+               if (alphaEnabled) setAlpha(pa)
+               /* eslint-enable react-hooks/set-state-in-effect */
+               updateStickyRefs([pr, pg, pb])
+               dirty.current = false
+            }
             // Re-baseline so a later external value equal to an older emission
             // (pick A, app sets B, app sets A) still applies, and a blur does not
             // commit the stale emission.
-            // A parent that only re-cases or re-formats our own emission is not an
-            // external edit, so it must not swallow the commit of a drag in progress.
-            const echoed = hexToRgba(emittedHex.current ?? '')
-            const sameColor = echoed !== null && echoed.every((part, index) => part === parsed[index])
             emittedHex.current = value
-            if (!sameColor) dirty.current = false
          }
       }
    }, [value, alphaEnabled, updateStickyRefs])
@@ -313,17 +327,20 @@ export function ColorPicker({
    // `nextAlpha` defaults to the current alpha (read via ref so alpha drags don't
    // recreate this callback). The emitted hex carries the alpha byte only when the
    // feature is on, so the no-alpha path stays byte-identical to before.
+   // An edit that leaves RGB unchanged (alpha only) keeps the remembered HSV values,
+   // which a resync from the rounded color would collapse.
    const emit = useCallback((newRgb: [number, number, number], owner: 'hsv' | 'hsl' | 'cmyk' | null = null, nextAlpha: number = alphaRef.current) => {
       const hex = alphaEnabled ? rgbaToHex(...newRgb, nextAlpha) : rgbToHex(...newRgb)
+      const sameRgb = newRgb.every((part, index) => part === rgbRef.current[index])
       emittedHex.current = hex
       dirty.current = true
       setRgb(newRgb)
       if (nextAlpha !== alphaRef.current) setAlpha(nextAlpha)
-      if (owner !== 'hsv')  syncHsvHue(newRgb)
+      if (owner !== 'hsv' && !sameRgb) syncHsv(newRgb)
       if (owner !== 'hsl')  syncHsl(newRgb)
       if (owner !== 'cmyk') syncCmyk(newRgb)
       onChange(hex)
-   }, [alphaEnabled, onChange, syncHsvHue, syncHsl, syncCmyk])
+   }, [alphaEnabled, onChange, syncHsv, syncHsl, syncCmyk])
 
    // Single exit for onColorCommitted: every commit settles the dirty flag.
    const notifyCommitted = useCallback((hex: string, source: CommitSource) => {
@@ -366,6 +383,8 @@ export function ColorPicker({
       const rect = element.getBoundingClientRect()
       const newSaturation = Math.round(Math.max(0, Math.min(1, (event.clientX - rect.left)  / rect.width))  * 100)
       const newValue      = Math.round(Math.max(0, Math.min(1, 1 - (event.clientY - rect.top) / rect.height)) * 100)
+      stickyHsvSaturation.current = newSaturation
+      stickyHsvValue.current = newValue
       emit(hsvToRgb(stickyHsvHue.current, newSaturation, newValue), 'hsv')
    }
 
@@ -374,48 +393,39 @@ export function ColorPicker({
       const rect = element.getBoundingClientRect()
       const newHue = Math.round(Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) * 360)
       stickyHsvHue.current = newHue
-      emit(hsvToRgb(newHue, hsvSaturation, hsvValue), 'hsv')
+      emit(hsvToRgb(newHue, stickyHsvSaturation.current, stickyHsvValue.current), 'hsv')
    }
 
    // Arrows drive saturation (X) and brightness (Y); Shift widens the step.
-   // Hue is held via the sticky ref, exactly as during a pointer drag.
+   // Hue, saturation and brightness are held via the sticky refs, exactly as during
+   // a pointer drag, so a press never re-derives them from the rounded color.
    function keySV(event: React.KeyboardEvent<HTMLDivElement>) {
       const step = event.shiftKey ? 10 : 1
-      let saturationStep = 0, valueStep = 0
+      let newSaturation = stickyHsvSaturation.current, newValue = stickyHsvValue.current
       switch (event.key) {
-         case 'ArrowRight': saturationStep = step; break
-         case 'ArrowLeft':  saturationStep = -step; break
-         case 'ArrowUp':    valueStep = step; break
-         case 'ArrowDown':  valueStep = -step; break
-         case 'Home':
-            event.preventDefault()
-            emit(hsvToRgb(stickyHsvHue.current, 0, hsvValue), 'hsv')
-            return
-         case 'End':
-            event.preventDefault()
-            emit(hsvToRgb(stickyHsvHue.current, 100, hsvValue), 'hsv')
-            return
+         case 'ArrowRight': newSaturation += step; break
+         case 'ArrowLeft':  newSaturation -= step; break
+         case 'ArrowUp':    newValue += step; break
+         case 'ArrowDown':  newValue -= step; break
+         case 'Home':       newSaturation = 0; break
+         case 'End':        newSaturation = 100; break
          default: return
       }
       event.preventDefault()
-      // HSV is derived from rounded RGB, so on a dark color one step can round back to the
-      // same color. Keep stepping until the color changes or an axis bound stops it.
-      // With no color set, a bound still emits: the held color is itself a change.
-      const currentHex = rgbToHex(red, green, blue)
-      let newSaturation = hsvSaturation, newValue = hsvValue
-      let next = rgb
-      while (rgbToHex(...next) === currentHex) {
-         const steppedSaturation = Math.max(0, Math.min(100, newSaturation + saturationStep))
-         const steppedValue      = Math.max(0, Math.min(100, newValue + valueStep))
-         if (steppedSaturation === newSaturation && steppedValue === newValue) {
-            if (!empty) return
-            break
-         }
-         newSaturation = steppedSaturation
-         newValue      = steppedValue
-         next = hsvToRgb(stickyHsvHue.current, newSaturation, newValue)
+      newSaturation = Math.max(0, Math.min(100, newSaturation))
+      newValue      = Math.max(0, Math.min(100, newValue))
+      const moved = newSaturation !== stickyHsvSaturation.current || newValue !== stickyHsvValue.current
+      stickyHsvSaturation.current = newSaturation
+      stickyHsvValue.current = newValue
+      const next = hsvToRgb(stickyHsvHue.current, newSaturation, newValue)
+      // With no color set, any press emits: the held color is itself a change.
+      if (empty || rgbToHex(...next) !== rgbToHex(red, green, blue)) {
+         emit(next, 'hsv')
+      } else if (moved) {
+         // On a dark color one percent is less than one RGB level: move the thumb and
+         // the announced percentages without reporting a color that did not change.
+         setRgb([red, green, blue])
       }
-      emit(next, 'hsv')
    }
 
    function keyHue(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -432,7 +442,7 @@ export function ColorPicker({
       event.preventDefault()
       newHue = Math.max(0, Math.min(360, newHue))
       stickyHsvHue.current = newHue
-      emit(hsvToRgb(newHue, hsvSaturation, hsvValue), 'hsv')
+      emit(hsvToRgb(newHue, stickyHsvSaturation.current, stickyHsvValue.current), 'hsv')
    }
 
    // ==========
@@ -646,7 +656,7 @@ export function ColorPicker({
             role="slider"
             tabIndex={0}
             aria-label={text.saturationBrightness}
-            aria-valuetext={empty ? text.noColor : text.saturationBrightnessValue(hsvSaturation, hsvValue)}
+            aria-valuetext={empty ? text.noColor : text.saturationBrightnessValue(stickyHsvSaturation.current, stickyHsvValue.current)}
             onKeyDown={keySV}
             onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pickSV(event) }}
             onPointerMove={event => { if (event.buttons === 0) return; pickSV(event) }}
@@ -656,7 +666,7 @@ export function ColorPicker({
          >
             <div
                className={cx('pqc-sv-thumb', classNames?.svThumb)}
-               style={{ ['--pqc-_x' as string]: `${hsvSaturation}%`, ['--pqc-_y' as string]: `${100 - hsvValue}%` } as CSSProperties}
+               style={{ ['--pqc-_x' as string]: `${stickyHsvSaturation.current}%`, ['--pqc-_y' as string]: `${100 - stickyHsvValue.current}%` } as CSSProperties}
             />
          </div>
 

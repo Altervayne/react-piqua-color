@@ -97,9 +97,13 @@ export interface ColorPickerLabels {
    yellow: string
    /** Name of the CMYK black channel. */
    black: string
+   /** Name of the clear button. Optional, so existing full translations still typecheck. */
+   clear?: string
+   /** Value text of every slider while there is no color. Optional, like `clear`. */
+   noColor?: string
 }
 
-const DEFAULT_LABELS: ColorPickerLabels = {
+const DEFAULT_LABELS: Required<ColorPickerLabels> = {
    saturationBrightness: 'Saturation and brightness',
    saturationBrightnessValue: (saturation, brightness) => `Saturation ${saturation}%, brightness ${brightness}%`,
    hue: 'Hue',
@@ -118,11 +122,13 @@ const DEFAULT_LABELS: ColorPickerLabels = {
    magenta: 'Magenta',
    yellow: 'Yellow',
    black: 'Black',
+   clear: 'Clear color',
+   noColor: 'No color',
 }
 
 // Skips undefined entries so an explicit `undefined` keeps the English default,
 // which a plain spread would overwrite.
-function resolveLabels(overrides: Partial<ColorPickerLabels> = {}): ColorPickerLabels {
+function resolveLabels(overrides: Partial<ColorPickerLabels> = {}): Required<ColorPickerLabels> {
    const merged = { ...DEFAULT_LABELS }
    for (const key of Object.keys(overrides) as Array<keyof ColorPickerLabels>) {
       const entry = overrides[key]
@@ -132,8 +138,8 @@ function resolveLabels(overrides: Partial<ColorPickerLabels> = {}): ColorPickerL
 }
 
 export interface ColorPickerProps {
-   /** Current color. `#rrggbb`, or `#rrggbbaa` when `alpha` is on. Fully controlled. */
-   value: string
+   /** Current color. `#rrggbb`, or `#rrggbbaa` when `alpha` is on; `null` means no color. Fully controlled. */
+   value: string | null
    /** Live change — fires continuously during slider drag / hex typing. Same width as `value`. */
    onChange: (hex: string) => void
    /** Enable the opacity channel: adds an alpha slider and widens hex to 8 digits. Default `false`. */
@@ -177,18 +183,21 @@ export function ColorPicker({
 }: ColorPickerProps) {
    const text = resolveLabels(labels)
    const [mode, setMode] = useState<ColorMode>('hex')
+   // No color: the internal color is held as the starting point of the next edit,
+   // but not shown.
+   const empty = value === null
 
    // ===================
    //  Internal RGB state
    // ===================
    // Source of truth. Avoids the prop→hex→derive feedback loop that causes
    // degenerate color conversions (e.g. hsl(*, *, 100%) always → [0,0,100]).
-   const emittedHex = useRef(value)
+   const emittedHex = useRef<string | null>(value)
    // True when the color was edited since the last commit or external sync, so a
    // slider blur with nothing to report stays silent.
    const dirty = useRef(false)
    const [rgb, setRgb] = useState<[number, number, number]>(() => {
-      const parsed = hexToRgba(value)
+      const parsed = hexToRgba(value ?? '')
       return parsed ? [parsed[0], parsed[1], parsed[2]] : [249, 115, 22]
    })
 
@@ -196,7 +205,7 @@ export function ColorPicker({
    // alongside RGB and never enters the sticky-ref / conversion machinery — alpha
    // is orthogonal to hue. `alphaRef` mirrors it so `emit` can read the current
    // value without being recreated on every alpha-drag frame.
-   const [alpha, setAlpha] = useState<number>(() => hexToRgba(value)?.[3] ?? 255)
+   const [alpha, setAlpha] = useState<number>(() => hexToRgba(value ?? '')?.[3] ?? 255)
    const alphaRef = useRef(alpha)
    useEffect(() => { alphaRef.current = alpha }, [alpha])
 
@@ -253,6 +262,16 @@ export function ColorPicker({
    // Only sync from external prop changes, not our own emissions.
    // Also update sticky refs (and alpha) from the new external color.
    useEffect(() => {
+      if (value === null) {
+         if (emittedHex.current === null) return
+         // Forget the last emission, so the same color set again still applies and a
+         // drag in progress has nothing to commit.
+         emittedHex.current = null
+         dirty.current = false
+         // A color cleared at 0% must not make the next pick invisible.
+         setAlpha(255)
+         return
+      }
       if (value !== emittedHex.current) {
          const parsed = hexToRgba(value)
          if (parsed) {
@@ -269,7 +288,7 @@ export function ColorPicker({
             // commit the stale emission.
             // A parent that only re-cases or re-formats our own emission is not an
             // external edit, so it must not swallow the commit of a drag in progress.
-            const echoed = hexToRgba(emittedHex.current)
+            const echoed = hexToRgba(emittedHex.current ?? '')
             const sameColor = echoed !== null && echoed.every((part, index) => part === parsed[index])
             emittedHex.current = value
             if (!sameColor) dirty.current = false
@@ -309,6 +328,7 @@ export function ColorPicker({
    // Discrete commit of the last-emitted color, tagged with what triggered it.
    // A slider commit (pointer-up or blur) with no edit since the last commit is skipped.
    const commit = useCallback((source: CommitSource) => {
+      if (emittedHex.current === null) return
       if (source === 'slider' && !dirty.current) return
       notifyCommitted(emittedHex.current, source)
    }, [notifyCommitted])
@@ -374,13 +394,17 @@ export function ColorPicker({
       event.preventDefault()
       // HSV is derived from rounded RGB, so on a dark color one step can round back to the
       // same color. Keep stepping until the color changes or an axis bound stops it.
+      // With no color set, a bound still emits: the held color is itself a change.
       const currentHex = rgbToHex(red, green, blue)
       let newSaturation = hsvSaturation, newValue = hsvValue
       let next = rgb
       while (rgbToHex(...next) === currentHex) {
          const steppedSaturation = Math.max(0, Math.min(100, newSaturation + saturationStep))
          const steppedValue      = Math.max(0, Math.min(100, newValue + valueStep))
-         if (steppedSaturation === newSaturation && steppedValue === newValue) return
+         if (steppedSaturation === newSaturation && steppedValue === newValue) {
+            if (!empty) return
+            break
+         }
          newSaturation = steppedSaturation
          newValue      = steppedValue
          next = hsvToRgb(stickyHsvHue.current, newSaturation, newValue)
@@ -466,7 +490,8 @@ export function ColorPicker({
    //  Hex input
    // ==========
    const currentHex = alphaEnabled ? rgbaToHex(red, green, blue, alpha) : rgbToHex(red, green, blue)
-   const [hexRaw, setHexRaw] = useState(currentHex.replace('#', ''))
+   const displayedHex = empty ? '' : currentHex.replace('#', '')
+   const [hexRaw, setHexRaw] = useState(displayedHex)
    // While the field is focused the user's typing is the source of truth — don't
    // let the live color clobber a half-typed entry (e.g. auto-fill 6 → 8 chars).
    const hexFocused = useRef(false)
@@ -474,7 +499,11 @@ export function ColorPicker({
    // does not re-apply or commit its color. Not reset on focus: the typing handler
    // re-focuses the field, which would wipe it.
    const hexTouched = useRef(false)
-   useEffect(() => { if (!hexFocused.current) setHexRaw(currentHex.replace('#', '')) }, [currentHex])
+   useEffect(() => {
+      // Clearing drops the typed text even while focused: a later blur would bring
+      // the cleared color back.
+      if (empty || !hexFocused.current) setHexRaw(displayedHex)
+   }, [displayedHex, empty])
 
    // Parse a raw hex entry (shorthand included) and apply it. Complete lengths are
    // 6 or (with alpha) 8; shorthand 3, or 4 with alpha. Returns whether it applied.
@@ -485,7 +514,7 @@ export function ColorPicker({
       const parsed = hexToRgba('#' + raw)
       if (!parsed) return false
       emit([parsed[0], parsed[1], parsed[2]], null, parsed[3])
-      if (recents) notifyCommitted(emittedHex.current, 'input')
+      if (recents) commit('input')
       return true
    }
 
@@ -506,7 +535,7 @@ export function ColorPicker({
          if (parsed) {
             // Screen-picked colors are opaque; keep the user's current opacity.
             emit([parsed[0], parsed[1], parsed[2]], null, alphaRef.current)
-            notifyCommitted(emittedHex.current, 'eyedropper')
+            commit('eyedropper')
          }
       } catch {
          // The user dismissed the picker (Esc) — nothing to do.
@@ -518,7 +547,7 @@ export function ColorPicker({
    useEffect(() => () => clearTimeout(copyTimer.current), [])
 
    function copyHex() {
-      if (!navigator.clipboard) return
+      if (empty || !navigator.clipboard) return
       navigator.clipboard.writeText(currentHex).then(() => {
          setCopied(true)
          clearTimeout(copyTimer.current)
@@ -526,13 +555,19 @@ export function ColorPicker({
       }).catch(() => { /* clipboard blocked — no feedback */ })
    }
 
-   // Every channel slider shares the same part-level classes; spread onto each row.
-   const rowSlots = { sliderClassName: classNames?.slider, sliderThumbClassName: classNames?.sliderThumb }
+   // Every channel row shares the same part-level classes and empty state; spread onto each row.
+   const rowShared = {
+      sliderClassName: classNames?.slider,
+      sliderThumbClassName: classNames?.sliderThumb,
+      empty,
+      valueText: empty ? text.noColor : undefined,
+   }
 
    // A swatch is "selected" when it normalizes to the current color. Normalizing
    // through hexToRgba then the same formatter as `currentHex` makes the match
    // case-insensitive, shorthand-aware (#f80 == #ff8800), and alpha-aware.
    const swatchSelected = (swatchColor: string) => {
+      if (empty) return false
       const parsed = hexToRgba(swatchColor)
       if (!parsed) return false
       const canonical = alphaEnabled ? rgbaToHex(...parsed) : rgbToHex(parsed[0], parsed[1], parsed[2])
@@ -569,7 +604,7 @@ export function ColorPicker({
    )
 
    return (
-      <div className={`pqc-root${className ? ` ${className}` : ''}`} style={{ ...style, ['--pqc-_hue' as string]: pureHue } as CSSProperties}>
+      <div className={cx('pqc-root', empty && 'pqc-root--empty', className)} style={{ ...style, ['--pqc-_hue' as string]: pureHue } as CSSProperties}>
 
          {swatchesPosition === 'top' && swatchesBlock}
 
@@ -583,7 +618,7 @@ export function ColorPicker({
             role="slider"
             tabIndex={0}
             aria-label={text.saturationBrightness}
-            aria-valuetext={text.saturationBrightnessValue(hsvSaturation, hsvValue)}
+            aria-valuetext={empty ? text.noColor : text.saturationBrightnessValue(hsvSaturation, hsvValue)}
             onKeyDown={keySV}
             onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pickSV(event) }}
             onPointerMove={event => { if (event.buttons === 0) return; pickSV(event) }}
@@ -609,7 +644,7 @@ export function ColorPicker({
             aria-valuemin={0}
             aria-valuemax={360}
             aria-valuenow={stickyHsvHue.current}
-            aria-valuetext={`${stickyHsvHue.current}°`}
+            aria-valuetext={empty ? text.noColor : `${stickyHsvHue.current}°`}
             onKeyDown={keyHue}
             onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pickHue(event) }}
             onPointerMove={event => { if (event.buttons === 0) return; pickHue(event) }}
@@ -636,7 +671,7 @@ export function ColorPicker({
                aria-valuemin={0}
                aria-valuemax={100}
                aria-valuenow={alphaPercent}
-               aria-valuetext={`${alphaPercent}%`}
+               aria-valuetext={empty ? text.noColor : `${alphaPercent}%`}
                onKeyDown={keyAlpha}
                onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pickAlpha(event) }}
                onPointerMove={event => { if (event.buttons === 0) return; pickAlpha(event) }}
@@ -684,7 +719,9 @@ export function ColorPicker({
                <div className="pqc-hex-row">
                   <div className="pqc-hex-swatch">
                      <div className="pqc-hex-swatch-checker" />
-                     <div className="pqc-hex-swatch-fill" style={{ ['--pqc-_fill' as string]: currentHex } as CSSProperties} />
+                     {empty
+                        ? <div className="pqc-hex-swatch-slash" />
+                        : <div className="pqc-hex-swatch-fill" style={{ ['--pqc-_fill' as string]: currentHex } as CSSProperties} />}
                   </div>
                   <div className="pqc-hex-field">
                      <span className="pqc-hex-hash">#</span>
@@ -714,7 +751,7 @@ export function ColorPicker({
                            // Settle: expand shorthand / a 6-digit opaque entry and record it.
                            if (hexTouched.current) commitHex(hexRaw, true)
                            hexTouched.current = false
-                           setHexRaw(currentHex.replace('#', ''))
+                           setHexRaw(displayedHex)
                         }}
                         maxLength={alphaEnabled ? 8 : 6}
                         spellCheck={false}
@@ -722,7 +759,7 @@ export function ColorPicker({
                         placeholder={alphaEnabled ? 'rrggbbaa' : 'rrggbb'}
                      />
                      {alphaEnabled && (
-                        <span className="pqc-hex-opacity" aria-hidden="true">{alphaPercent}%</span>
+                        <span className="pqc-hex-opacity" aria-hidden="true">{empty ? '' : `${alphaPercent}%`}</span>
                      )}
                   </div>
                   {hasEyeDropper && (
@@ -733,7 +770,7 @@ export function ColorPicker({
                         </svg>
                      </button>
                   )}
-                  <button type="button" className="pqc-icon-btn" aria-label={copied ? text.copied : text.copyHex} onClick={copyHex}>
+                  <button type="button" className="pqc-icon-btn" aria-label={copied ? text.copied : text.copyHex} aria-disabled={empty || undefined} onClick={copyHex}>
                      {copied ? (
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                            <path d="M20 6 9 17l-5-5" />
@@ -750,13 +787,13 @@ export function ColorPicker({
 
             {mode === 'rgb' && (
                <>
-                  <ChannelRow {...rowSlots} label="R" labelKey="r" ariaLabel={text.red} value={red} min={0} max={255} onCommit={commit}
+                  <ChannelRow {...rowShared} label="R" labelKey="r" ariaLabel={text.red} value={red} min={0} max={255} onCommit={commit}
                      gradient={`linear-gradient(to right, rgb(0,${green},${blue}), rgb(255,${green},${blue}))`}
                      onChange={channelValue => emit([channelValue, green, blue])} />
-                  <ChannelRow {...rowSlots} label="G" labelKey="g" ariaLabel={text.green} value={green} min={0} max={255} onCommit={commit}
+                  <ChannelRow {...rowShared} label="G" labelKey="g" ariaLabel={text.green} value={green} min={0} max={255} onCommit={commit}
                      gradient={`linear-gradient(to right, rgb(${red},0,${blue}), rgb(${red},255,${blue}))`}
                      onChange={channelValue => emit([red, channelValue, blue])} />
-                  <ChannelRow {...rowSlots} label="B" labelKey="b" ariaLabel={text.blue} value={blue} min={0} max={255} onCommit={commit}
+                  <ChannelRow {...rowShared} label="B" labelKey="b" ariaLabel={text.blue} value={blue} min={0} max={255} onCommit={commit}
                      gradient={`linear-gradient(to right, rgb(${red},${green},0), rgb(${red},${green},255))`}
                      onChange={channelValue => emit([red, green, channelValue])} />
                </>
@@ -764,13 +801,13 @@ export function ColorPicker({
 
             {mode === 'hsl' && (
                <>
-                  <ChannelRow {...rowSlots} label="H" labelKey="h" ariaLabel={text.hue} value={stickyHslHue.current} min={0} max={360} onCommit={commit}
+                  <ChannelRow {...rowShared} label="H" labelKey="h" ariaLabel={text.hue} value={stickyHslHue.current} min={0} max={360} onCommit={commit}
                      gradient="linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)"
                      onChange={channelValue => { stickyHslHue.current = channelValue; emit(hslToRgb(channelValue, stickyHslSaturation.current, hslLightness), 'hsl') }} />
-                  <ChannelRow {...rowSlots} label="S" labelKey="s" ariaLabel={text.saturation} value={stickyHslSaturation.current} min={0} max={100} onCommit={commit}
+                  <ChannelRow {...rowShared} label="S" labelKey="s" ariaLabel={text.saturation} value={stickyHslSaturation.current} min={0} max={100} onCommit={commit}
                      gradient={`linear-gradient(to right, hsl(${stickyHslHue.current},0%,${hslLightness}%), hsl(${stickyHslHue.current},100%,${hslLightness}%))`}
                      onChange={channelValue => { stickyHslSaturation.current = channelValue; emit(hslToRgb(stickyHslHue.current, channelValue, hslLightness), 'hsl') }} />
-                  <ChannelRow {...rowSlots} label="L" labelKey="l" ariaLabel={text.lightness} value={hslLightness} min={0} max={100} onCommit={commit}
+                  <ChannelRow {...rowShared} label="L" labelKey="l" ariaLabel={text.lightness} value={hslLightness} min={0} max={100} onCommit={commit}
                      gradient={`linear-gradient(to right, hsl(${stickyHslHue.current},${stickyHslSaturation.current}%,0%), hsl(${stickyHslHue.current},${stickyHslSaturation.current}%,50%), hsl(${stickyHslHue.current},${stickyHslSaturation.current}%,100%))`}
                      onChange={channelValue => emit(hslToRgb(stickyHslHue.current, stickyHslSaturation.current, channelValue), 'hsl')} />
                </>
@@ -778,16 +815,16 @@ export function ColorPicker({
 
             {mode === 'cmyk' && (
                <>
-                  <ChannelRow {...rowSlots} label="C" labelKey="c" ariaLabel={text.cyan} value={cyan} min={0} max={100} onCommit={commit}
+                  <ChannelRow {...rowShared} label="C" labelKey="c" ariaLabel={text.cyan} value={cyan} min={0} max={100} onCommit={commit}
                      gradient={`linear-gradient(to right, ${rgbToHex(...cmykToRgb(0,stickyCmykMagenta.current,stickyCmykYellow.current,black))}, ${rgbToHex(...cmykToRgb(100,stickyCmykMagenta.current,stickyCmykYellow.current,black))})`}
                      onChange={channelValue => { stickyCmykCyan.current = channelValue; emit(cmykToRgb(channelValue, stickyCmykMagenta.current, stickyCmykYellow.current, black), 'cmyk') }} />
-                  <ChannelRow {...rowSlots} label="M" labelKey="m" ariaLabel={text.magenta} value={magenta} min={0} max={100} onCommit={commit}
+                  <ChannelRow {...rowShared} label="M" labelKey="m" ariaLabel={text.magenta} value={magenta} min={0} max={100} onCommit={commit}
                      gradient={`linear-gradient(to right, ${rgbToHex(...cmykToRgb(stickyCmykCyan.current,0,stickyCmykYellow.current,black))}, ${rgbToHex(...cmykToRgb(stickyCmykCyan.current,100,stickyCmykYellow.current,black))})`}
                      onChange={channelValue => { stickyCmykMagenta.current = channelValue; emit(cmykToRgb(stickyCmykCyan.current, channelValue, stickyCmykYellow.current, black), 'cmyk') }} />
-                  <ChannelRow {...rowSlots} label="Y" labelKey="y" ariaLabel={text.yellow} value={yellow} min={0} max={100} onCommit={commit}
+                  <ChannelRow {...rowShared} label="Y" labelKey="y" ariaLabel={text.yellow} value={yellow} min={0} max={100} onCommit={commit}
                      gradient={`linear-gradient(to right, ${rgbToHex(...cmykToRgb(stickyCmykCyan.current,stickyCmykMagenta.current,0,black))}, ${rgbToHex(...cmykToRgb(stickyCmykCyan.current,stickyCmykMagenta.current,100,black))})`}
                      onChange={channelValue => { stickyCmykYellow.current = channelValue; emit(cmykToRgb(stickyCmykCyan.current, stickyCmykMagenta.current, channelValue, black), 'cmyk') }} />
-                  <ChannelRow {...rowSlots} label="K" labelKey="k" ariaLabel={text.black} value={black} min={0} max={100} onCommit={commit}
+                  <ChannelRow {...rowShared} label="K" labelKey="k" ariaLabel={text.black} value={black} min={0} max={100} onCommit={commit}
                      gradient={`linear-gradient(to right, ${rgbToHex(...cmykToRgb(stickyCmykCyan.current,stickyCmykMagenta.current,stickyCmykYellow.current,0))}, ${rgbToHex(...cmykToRgb(stickyCmykCyan.current,stickyCmykMagenta.current,stickyCmykYellow.current,100))})`}
                      onChange={channelValue => emit(cmykToRgb(stickyCmykCyan.current, stickyCmykMagenta.current, stickyCmykYellow.current, channelValue), 'cmyk')} />
                </>

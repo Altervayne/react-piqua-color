@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { useState } from 'react'
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
+import { useEffect, useState } from 'react'
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react'
 import { ColorPicker } from './ColorPicker'
 import { hexToRgb, rgbToHsv } from './color'
 import type { ColorPickerLabels } from './index'
@@ -723,4 +723,318 @@ describe('ColorPicker — channel letters are themable', () => {
          }
       })
    }
+})
+
+describe('ColorPicker - no color (value null)', () => {
+   type Options = { alpha?: boolean; swatches?: string[]; recentColors?: string[]; labels?: Partial<ColorPickerLabels> }
+
+   // Controlled host with spies; `set` is the app changing the value on its own.
+   function setup(initial: string | null, options: Options = {}) {
+      const onChange = vi.fn()
+      const onCommit = vi.fn()
+      let setValue: (value: string | null) => void = () => {}
+      function Host() {
+         const [value, setter] = useState<string | null>(initial)
+         useEffect(() => { setValue = setter }, [])
+         return <ColorPicker {...options} value={value} onChange={hex => { onChange(hex); setter(hex) }} onColorCommitted={onCommit} />
+      }
+      const view = render(<Host />)
+      return { onChange, onCommit, view, set: (value: string | null) => act(() => setValue(value)) }
+   }
+
+   function prepareTrack(element: HTMLElement) {
+      element.setPointerCapture = vi.fn()
+      element.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 }) as DOMRect
+   }
+
+   const square = () => screen.getByRole('slider', { name: 'Saturation and brightness' })
+   const hexField = () => screen.getByRole('textbox', { name: 'Hex color' }) as HTMLInputElement
+   const numberBox = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement
+   const openTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
+   const press = (element: HTMLElement, key: string) => {
+      fireEvent.keyDown(element, { key })
+      fireEvent.keyUp(element, { key })
+      fireEvent.blur(element)
+   }
+
+   const expectOnce = ({ onChange, onCommit }: ReturnType<typeof setup>, hex: string, source: string) => {
+      expect(onChange.mock.calls).toEqual([[hex]])
+      expect(onCommit.mock.calls).toEqual([[hex, source]])
+   }
+
+   describe('display', () => {
+      it('mounts blank, announces "No color" on every slider and calls nothing back', () => {
+         const { onChange, onCommit, view } = setup(null, { alpha: true })
+         const root = view.container.querySelector('.pqc-root') as HTMLElement
+         expect(root.classList.contains('pqc-root--empty')).toBe(true)
+         expect(hexField().value).toBe('')
+         expect(view.container.querySelector('.pqc-hex-opacity')?.textContent).toBe('')
+         expect(view.container.querySelector('.pqc-hex-swatch-slash')).toBeTruthy()
+         expect(view.container.querySelector('.pqc-hex-swatch-fill')).toBeNull()
+
+         for (const [tab, count] of [['rgb', 3], ['hsl', 3], ['cmyk', 4]] as const) {
+            openTab(tab)
+            const sliders = screen.getAllByRole('slider')
+            expect(sliders).toHaveLength(3 + count)
+            for (const slider of sliders) expect(slider.getAttribute('aria-valuetext')).toBe('No color')
+            const boxes = screen.getAllByRole('textbox') as HTMLInputElement[]
+            expect(boxes.map(box => box.value)).toEqual(Array(count).fill(''))
+         }
+         expect(onChange).not.toHaveBeenCalled()
+         expect(onCommit).not.toHaveBeenCalled()
+      })
+
+      it('shows the color again, with no value text on channel sliders, once one is set', () => {
+         const { view, set } = setup(null)
+         set('#112233')
+         expect(view.container.querySelector('.pqc-root--empty')).toBeNull()
+         expect(view.container.querySelector('.pqc-hex-swatch-fill')).toBeTruthy()
+         expect(hexField().value).toBe('112233')
+         openTab('rgb')
+         expect(screen.getByRole('slider', { name: 'Red' }).getAttribute('aria-valuetext')).toBeNull()
+         expect(numberBox('Red').value).toBe('17')
+      })
+
+      it('selects no swatch or recent, not even the held color', () => {
+         const { view, set } = setup('#112233', { swatches: ['#112233'], recentColors: ['#112233'] })
+         expect(view.container.querySelectorAll('[aria-current]')).toHaveLength(2)
+         set(null)
+         expect(view.container.querySelectorAll('[aria-current]')).toHaveLength(0)
+      })
+
+      it('keeps the copy button focusable but inert', () => {
+         const writeText = vi.fn().mockResolvedValue(undefined)
+         Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+         const { set } = setup(null)
+         const copy = screen.getByRole('button', { name: 'Copy hex' }) as HTMLButtonElement
+         expect(copy.getAttribute('aria-disabled')).toBe('true')
+         expect(copy.disabled).toBe(false)
+         fireEvent.click(copy)
+         expect(writeText).not.toHaveBeenCalled()
+         set('#112233')
+         expect(copy.getAttribute('aria-disabled')).toBeNull()
+      })
+
+      it('translates the value text, and a full table without the new entries falls back to English', () => {
+         const { view } = setup(null, { labels: { noColor: 'Aucune couleur' } })
+         expect(square().getAttribute('aria-valuetext')).toBe('Aucune couleur')
+         view.unmount()
+
+         const full: ColorPickerLabels = {
+            saturationBrightness: 'SV', saturationBrightnessValue: (saturation, brightness) => `${saturation} ${brightness}`,
+            hue: 'Hue', opacity: 'Opacity', colorFormat: 'Format', hexInput: 'Hex', pickFromScreen: 'Pick', copyHex: 'Copy',
+            copied: 'Copied', red: 'Red', green: 'Green', blue: 'Blue', saturation: 'Saturation', lightness: 'Lightness',
+            cyan: 'Cyan', magenta: 'Magenta', yellow: 'Yellow', black: 'Black',
+         }
+         render(<ColorPicker value={null} onChange={() => {}} labels={full} />)
+         expect(screen.getByRole('slider', { name: 'SV' }).getAttribute('aria-valuetext')).toBe('No color')
+      })
+   })
+
+   describe('app-driven transitions', () => {
+      it('shows A after A -> null -> A, and B after A -> null -> B, without calling back', () => {
+         const { onChange, onCommit, set } = setup('#112233')
+         openTab('rgb')
+         set(null)
+         expect(numberBox('Red').value).toBe('')
+         set('#112233')
+         expect(numberBox('Red').value).toBe('17')
+         openTab('hex')
+         expect(hexField().value).toBe('112233')
+         set(null)
+         expect(hexField().value).toBe('')
+         set('#445566')
+         expect(hexField().value).toBe('445566')
+         expect(onChange).not.toHaveBeenCalled()
+         expect(onCommit).not.toHaveBeenCalled()
+      })
+
+      it('restores the opacity of an emitted color set again after null', () => {
+         const { onChange, set } = setup('#ff0000ff', { alpha: true })
+         const opacity = screen.getByRole('slider', { name: 'Opacity' })
+         press(opacity, 'Home')
+         expect(onChange).toHaveBeenLastCalledWith('#ff000000')
+         set(null)
+         set('#ff000000')
+         expect(opacity.getAttribute('aria-valuenow')).toBe('0')
+      })
+
+      it('does not commit on pointer-up when the app clears mid-drag', () => {
+         const { onChange, onCommit, set } = setup('#112233')
+         const hue = screen.getByRole('slider', { name: 'Hue' })
+         prepareTrack(hue)
+         fireEvent.pointerDown(hue, { clientX: 50, buttons: 1 })
+         expect(onChange).toHaveBeenCalledTimes(1)
+         set(null)
+         fireEvent.pointerUp(hue)
+         fireEvent.blur(hue)
+         expect(onCommit).not.toHaveBeenCalled()
+      })
+
+      it('drops the typed hex when the app clears while the field is focused', () => {
+         const { onChange, onCommit, set } = setup('#112233')
+         fireEvent.focus(hexField())
+         fireEvent.change(hexField(), { target: { value: '445566' } })
+         expect(onChange).toHaveBeenCalledTimes(1)
+         set(null)
+         expect(hexField().value).toBe('')
+         fireEvent.blur(hexField())
+         expect(onChange).toHaveBeenCalledTimes(1)
+         expect(onCommit).not.toHaveBeenCalled()
+      })
+
+      it('stays silent when focus passes through empty fields and sliders', () => {
+         const { onChange, onCommit } = setup(null, { alpha: true })
+         const visit = () => {
+            for (const element of [...screen.getAllByRole('slider'), ...screen.getAllByRole('textbox')]) {
+               fireEvent.focus(element)
+               fireEvent.keyUp(element, { key: 'Tab' })
+               fireEvent.blur(element)
+            }
+         }
+         for (const tab of ['hex', 'rgb', 'hsl', 'cmyk']) { openTab(tab); visit() }
+         expect(onChange).not.toHaveBeenCalled()
+         expect(onCommit).not.toHaveBeenCalled()
+      })
+
+      it('stays empty when the parent ignores the edit', () => {
+         render(<ColorPicker value={null} onChange={() => {}} />)
+         fireEvent.change(hexField(), { target: { value: '112233' } })
+         fireEvent.blur(hexField())
+         expect(hexField().value).toBe('')
+         expect(square().getAttribute('aria-valuetext')).toBe('No color')
+      })
+   })
+
+   describe('first edit emits once and commits once', () => {
+      it('square, by key', () => {
+         const host = setup(null)
+         press(square(), 'Home')
+         expectOnce(host, '#fafafa', 'slider')
+      })
+
+      it('square, by pointer', () => {
+         const host = setup(null)
+         prepareTrack(square())
+         fireEvent.pointerDown(square(), { clientX: 0, clientY: 100, buttons: 1 })
+         fireEvent.pointerUp(square())
+         fireEvent.blur(square())
+         expectOnce(host, '#000000', 'slider')
+      })
+
+      it('hue bar, from the held saturation and brightness', () => {
+         const host = setup('#ff0000')
+         host.set(null)
+         const hue = screen.getByRole('slider', { name: 'Hue' })
+         prepareTrack(hue)
+         fireEvent.pointerDown(hue, { clientX: 50, buttons: 1 })
+         fireEvent.pointerUp(hue)
+         expectOnce(host, '#00ffff', 'slider')
+      })
+
+      it('opacity bar', () => {
+         const host = setup(null, { alpha: true })
+         press(screen.getByRole('slider', { name: 'Opacity' }), 'Home')
+         expectOnce(host, '#f9731600', 'slider')
+      })
+
+      it('channel slider, by key', () => {
+         const host = setup(null)
+         openTab('rgb')
+         press(screen.getByRole('slider', { name: 'Red' }), 'ArrowRight')
+         expectOnce(host, '#fa7316', 'slider')
+      })
+
+      it('number box, taking the other channels from the held color', () => {
+         const host = setup(null)
+         openTab('rgb')
+         setChannel('Red', '10')
+         fireEvent.blur(numberBox('Red'))
+         expectOnce(host, '#0a7316', 'input')
+         expect(numberBox('Green').value).toBe('115')
+      })
+
+      it('hex field, shorthand on blur', () => {
+         const host = setup(null)
+         fireEvent.focus(hexField())
+         fireEvent.change(hexField(), { target: { value: 'f80' } })
+         expect(host.onChange).not.toHaveBeenCalled()
+         fireEvent.blur(hexField())
+         expectOnce(host, '#ff8800', 'input')
+         expect(hexField().value).toBe('ff8800')
+      })
+
+      it('swatch and recent, the held color included', () => {
+         for (const [row, source] of [['swatches', 'swatch'], ['recentColors', 'recent']] as const) {
+            const host = setup(null, { [row]: ['#f97316'] })
+            fireEvent.click(screen.getByRole('button', { name: '#f97316' }))
+            expectOnce(host, '#f97316', source)
+            host.view.unmount()
+         }
+      })
+
+      it('eyedropper, fully opaque', async () => {
+         class FakeEyeDropper { open() { return Promise.resolve({ sRGBHex: '#00ff00' }) } }
+         window.EyeDropper = FakeEyeDropper
+         const host = setup('#ff000000', { alpha: true })
+         host.set(null)
+         fireEvent.click(await screen.findByLabelText('Pick a color from the screen'))
+         await waitFor(() => expect(host.onCommit).toHaveBeenCalled())
+         expectOnce(host, '#00ff00ff', 'eyedropper')
+         delete window.EyeDropper
+      })
+   })
+
+   describe('first edit equal to the held color still applies', () => {
+      it('typed channel number, in every channel mode', () => {
+         for (const [tab, name, value] of [['rgb', 'Red', '255'], ['hsl', 'Lightness', '50'], ['cmyk', 'Black', '0']]) {
+            const host = setup('#ff0000')
+            host.set(null)
+            openTab(tab)
+            setChannel(name, value)
+            fireEvent.blur(numberBox(name))
+            expectOnce(host, '#ff0000', 'input')
+            expect(numberBox(name).value).toBe(value)
+            host.view.unmount()
+         }
+      })
+
+      it('channel slider key at its bound', () => {
+         const host = setup('#ff0000')
+         host.set(null)
+         openTab('rgb')
+         press(screen.getByRole('slider', { name: 'Red' }), 'End')
+         expectOnce(host, '#ff0000', 'slider')
+      })
+
+      it('square keys at an axis bound', () => {
+         for (const [held, key] of [['#ff0000', 'End'], ['#ff0000', 'ArrowRight'], ['#ff0000', 'ArrowUp'], ['#000000', 'ArrowRight'], ['#000000', 'ArrowDown']]) {
+            const host = setup(held)
+            host.set(null)
+            press(square(), key)
+            expectOnce(host, held, 'slider')
+            host.view.unmount()
+         }
+      })
+
+      it('the held color typed in the hex field', () => {
+         const host = setup('#112233')
+         host.set(null)
+         fireEvent.focus(hexField())
+         fireEvent.change(hexField(), { target: { value: '112233' } })
+         expect(host.onChange.mock.calls).toEqual([['#112233']])
+         expect(host.onCommit).not.toHaveBeenCalled()
+         fireEvent.blur(hexField())
+         expect(host.onChange).toHaveBeenLastCalledWith('#112233')
+         expect(host.onCommit.mock.calls).toEqual([['#112233', 'input']])
+         expect(hexField().value).toBe('112233')
+      })
+   })
+
+   it('picks an opaque color after one cleared at 0% opacity', () => {
+      const host = setup('#ff000000', { alpha: true })
+      host.set(null)
+      press(square(), 'End')
+      expectOnce(host, '#ff0000ff', 'slider')
+   })
 })

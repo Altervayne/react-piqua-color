@@ -19,22 +19,27 @@ export interface ChannelRowProps {
    /** Part-level classes forwarded to the slider track / thumb. */
    sliderClassName?:      string
    sliderThumbClassName?: string
+   /** No color is set: `value` is the held channel, so the number box is blank and any entry applies. */
+   empty?:     boolean
+   /** Slider value text that replaces the number, for the empty state. */
+   valueText?: string
 }
 
-export function ChannelRow({ label, labelKey, ariaLabel, value, min, max, gradient, onChange, onCommit, sliderClassName, sliderThumbClassName }: ChannelRowProps) {
-   const [rawInput, setRawInput] = useState(String(value))
+export function ChannelRow({ label, labelKey, ariaLabel, value, min, max, gradient, onChange, onCommit, sliderClassName, sliderThumbClassName, empty = false, valueText }: ChannelRowProps) {
+   const displayedValue = empty ? '' : String(value)
+   const [rawInput, setRawInput] = useState(displayedValue)
    // Mirror the committed numeric value back into the editable field.
    // eslint-disable-next-line react-hooks/set-state-in-effect
-   useEffect(() => { setRawInput(String(value)) }, [value])
+   useEffect(() => { setRawInput(displayedValue) }, [displayedValue])
 
    function commit(rawValue: string) {
       const parsedValue = parseInt(rawValue, 10)
-      setRawInput(String(value))
+      setRawInput(displayedValue)
       if (isNaN(parsedValue)) return
       // An unchanged number must not call back: HSL / CMYK show rounded values, and
       // converting one back to RGB shifts the color just from tabbing through.
       const nextValue = Math.max(min, Math.min(max, parsedValue))
-      if (nextValue === value) return
+      if (nextValue === value && !empty) return
       onChange(nextValue)
       onCommit?.('input')
    }
@@ -44,7 +49,7 @@ export function ChannelRow({ label, labelKey, ariaLabel, value, min, max, gradie
          <span className={`pqc-channel-label pqc-channel-label--${labelKey}`} aria-hidden="true">
             {label}
          </span>
-         <ChannelSlider value={value} min={min} max={max} gradient={gradient} ariaLabel={ariaLabel} onChange={onChange} onCommit={() => onCommit?.('slider')} className={sliderClassName} thumbClassName={sliderThumbClassName} />
+         <ChannelSlider value={value} min={min} max={max} gradient={gradient} ariaLabel={ariaLabel} onChange={onChange} onCommit={() => onCommit?.('slider')} className={sliderClassName} thumbClassName={sliderThumbClassName} empty={empty} valueText={valueText} />
          <input
             type="text"
             inputMode="numeric"

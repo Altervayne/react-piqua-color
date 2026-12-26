@@ -13,12 +13,16 @@ export interface ChannelSliderProps {
    /** Extra class on the track / thumb (part-level styling passthrough). */
    className?:      string
    thumbClassName?: string
+   /** No color is set: `value` is the held channel, so a key press that lands on it still calls back. */
+   empty?:     boolean
+   /** Value text announced instead of the number, for the empty state. */
+   valueText?: string
 }
 
 const STEP = 1
 const STEP_LARGE = 10
 
-export function ChannelSlider({ value, min, max, gradient, ariaLabel, onChange, onCommit, className, thumbClassName }: ChannelSliderProps) {
+export function ChannelSlider({ value, min, max, gradient, ariaLabel, onChange, onCommit, className, thumbClassName, empty = false, valueText }: ChannelSliderProps) {
    const trackRef = useRef<HTMLDivElement>(null)
 
    function pick(event: React.PointerEvent<HTMLDivElement>) {
@@ -44,7 +48,7 @@ export function ChannelSlider({ value, min, max, gradient, ariaLabel, onChange, 
       }
       event.preventDefault()
       next = Math.max(min, Math.min(max, next))
-      if (next !== value) onChange(next)
+      if (next !== value || empty) onChange(next)
    }
 
    const percent = ((value - min) / (max - min)) * 100
@@ -60,6 +64,7 @@ export function ChannelSlider({ value, min, max, gradient, ariaLabel, onChange, 
          aria-valuemin={min}
          aria-valuemax={max}
          aria-valuenow={value}
+         aria-valuetext={valueText}
          onKeyDown={nudge}
          onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pick(event) }}
          onPointerMove={event => { if (event.buttons === 0) return; pick(event) }}

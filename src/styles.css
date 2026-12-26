@@ -301,6 +301,17 @@
    background: var(--pqc-_fill);
 }
 
+/* Replaces the fill when there is no color; the bare checkerboard already means 0% opacity. */
+.pqc-hex-swatch-slash {
+   position: absolute;
+   inset: 0;
+   width: 100%;
+   height: 100%;
+   background: linear-gradient(to bottom right,
+      transparent calc(50% - 1px), var(--pqc-_muted) calc(50% - 1px),
+      var(--pqc-_muted) calc(50% + 1px), transparent calc(50% + 1px));
+}
+
 .pqc-hex-opacity {
    font-family: var(--pqc-_font-mono);
    font-size: var(--pqc-_font-size);
@@ -330,6 +341,13 @@
 
 .pqc-icon-btn:hover {
    color: var(--pqc-_text);
+}
+
+/* Inert but still focusable, so it does not drop focus the way `disabled` does. */
+.pqc-icon-btn[aria-disabled="true"] {
+   color: var(--pqc-_muted);
+   opacity: 0.5;
+   cursor: default;
 }
 
 .pqc-icon-btn:focus-visible {
@@ -445,6 +463,17 @@
    border: 2px solid var(--pqc-_thumb-ring);
    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3);
    pointer-events: none;
+}
+
+/* ============ */
+/*  No color    */
+/* ============ */
+/* A thumb would point at a color that is not set. The hue thumb stays: it explains
+   the square's tint. */
+:where(.pqc-root--empty) .pqc-sv-thumb,
+:where(.pqc-root--empty) .pqc-alpha-thumb,
+:where(.pqc-root--empty) .pqc-slider-thumb {
+   display: none;
 }
 
 /* =================== */

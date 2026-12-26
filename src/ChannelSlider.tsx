@@ -8,7 +8,7 @@ export interface ChannelSliderProps {
    /** Accessible name for the slider (e.g. "Red", "Hue") — the visible letter is too terse for a screen reader. */
    ariaLabel: string
    onChange:  (value: number) => void
-   /** Discrete commit — fires on pointer-up (end of a drag) and on blur (end of a keyboard session). */
+   /** Discrete commit - fires on pointer-up (end of a drag), on key release and on blur (end of a keyboard session). */
    onCommit?: () => void
    /** Extra class on the track / thumb (part-level styling passthrough). */
    className?:      string
@@ -30,7 +30,7 @@ export function ChannelSlider({ value, min, max, gradient, ariaLabel, onChange, 
    }
 
    // Arrow / Page / Home / End nudging. Shift widens the arrow step. Each press
-   // is a live onChange; the drag-equivalent commit happens on blur.
+   // is a live onChange; the drag-equivalent commit happens on key release and on blur.
    function nudge(event: React.KeyboardEvent<HTMLDivElement>) {
       let next = value
       switch (event.key) {
@@ -64,6 +64,7 @@ export function ChannelSlider({ value, min, max, gradient, ariaLabel, onChange, 
          onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pick(event) }}
          onPointerMove={event => { if (event.buttons === 0) return; pick(event) }}
          onPointerUp={() => onCommit?.()}
+         onKeyUp={() => onCommit?.()}
          onBlur={() => onCommit?.()}
       >
          <div className={thumbClassName ? `pqc-slider-thumb ${thumbClassName}` : 'pqc-slider-thumb'} style={{ ['--pqc-_x' as string]: `${percent}%` } as CSSProperties} />

@@ -3,6 +3,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { useState } from 'react'
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import { ColorPicker } from './ColorPicker'
+import { hexToRgb, rgbToHsv } from './color'
 import type { ColorPickerLabels } from './index'
 
 afterEach(cleanup)
@@ -423,6 +424,160 @@ describe('ColorPicker — tabbing through fields does not change or commit', () 
       fireEvent.blur(hex)
       expect(onCommit).toHaveBeenCalledTimes(2)
       expect(onCommit).toHaveBeenLastCalledWith('#112233', 'input')
+   })
+})
+
+describe('ColorPicker — keyboard on the square and sliders', () => {
+   function setup(initial: string, alpha = false) {
+      const onChange = vi.fn()
+      const onCommit = vi.fn()
+      const view = render(<ColorPicker value={initial} onChange={onChange} onColorCommitted={onCommit} alpha={alpha} />)
+      const square = screen.getByRole('slider', { name: 'Saturation and brightness' })
+      return { onChange, onCommit, square, view }
+   }
+
+   const lastHex = (onChange: ReturnType<typeof vi.fn>) => onChange.mock.lastCall?.[0] as string | undefined
+
+   describe('square arrows on dark colors', () => {
+      it('moves the color on every ArrowRight press from #050403', () => {
+         const { onChange, square } = setup('#050403')
+         let previous = '#050403'
+         for (let press = 1; press <= 6; press++) {
+            fireEvent.keyDown(square, { key: 'ArrowRight' })
+            expect(onChange).toHaveBeenCalledTimes(press)
+            expect(lastHex(onChange)).not.toBe(previous)
+            previous = lastHex(onChange) as string
+         }
+      })
+
+      it('moves back with ArrowLeft and moves on Shift+ArrowRight', () => {
+         const { onChange, square } = setup('#050403')
+         fireEvent.keyDown(square, { key: 'ArrowRight' })
+         const stepped = lastHex(onChange)
+         fireEvent.keyDown(square, { key: 'ArrowLeft' })
+         expect(onChange).toHaveBeenCalledTimes(2)
+         expect(lastHex(onChange)).not.toBe(stepped)
+
+         fireEvent.keyDown(square, { key: 'ArrowRight', shiftKey: true })
+         expect(onChange).toHaveBeenCalledTimes(3)
+         expect(lastHex(onChange)).not.toBe('#050403')
+      })
+
+      it('changes the color or sits at a bound for ArrowRight and ArrowUp on dark colors', () => {
+         for (const start of ['#050403', '#010101', '#0a0502', '#1a1000']) {
+            for (const key of ['ArrowRight', 'ArrowUp']) {
+               const { onChange, square, view } = setup(start)
+               let previous = start
+               for (let press = 0; press < 5; press++) {
+                  const calls = onChange.mock.calls.length
+                  fireEvent.keyDown(square, { key })
+                  if (onChange.mock.calls.length === calls) {
+                     // No emission is only legal where the axis cannot move the color.
+                     const [, saturation, value] = rgbToHsv(...(hexToRgb(previous) as [number, number, number]))
+                     expect(key === 'ArrowRight' ? saturation === 100 || value === 0 : value === 100).toBe(true)
+                  } else {
+                     expect(lastHex(onChange)).not.toBe(previous)
+                     previous = lastHex(onChange) as string
+                  }
+               }
+               view.unmount()
+            }
+         }
+      })
+
+      it('does not emit where the arrow cannot change the color', () => {
+         const black = setup('#000000')
+         fireEvent.keyDown(black.square, { key: 'ArrowRight' })
+         fireEvent.keyDown(black.square, { key: 'ArrowDown' })
+         expect(black.onChange).not.toHaveBeenCalled()
+         black.view.unmount()
+
+         const red = setup('#ff0000')
+         fireEvent.keyDown(red.square, { key: 'ArrowRight' })
+         fireEvent.keyDown(red.square, { key: 'ArrowUp' })
+         expect(red.onChange).not.toHaveBeenCalled()
+         fireEvent.keyDown(red.square, { key: 'ArrowRight' })
+         fireEvent.blur(red.square)
+         expect(red.onCommit).not.toHaveBeenCalled()
+      })
+   })
+
+   describe('key release commits', () => {
+      it('commits once on key-up after a keyboard edit and not again on blur', () => {
+         const { onChange, onCommit, square } = setup('#123457')
+         fireEvent.keyDown(square, { key: 'ArrowRight' })
+         expect(onCommit).not.toHaveBeenCalled()
+         fireEvent.keyUp(square, { key: 'ArrowRight' })
+         expect(onCommit).toHaveBeenCalledTimes(1)
+         expect(onCommit).toHaveBeenLastCalledWith(lastHex(onChange), 'slider')
+         fireEvent.blur(square)
+         expect(onCommit).toHaveBeenCalledTimes(1)
+      })
+
+      it('still reports the edit when the picker unmounts right after the key-up', () => {
+         const { onCommit, square, view } = setup('#123457')
+         fireEvent.keyDown(square, { key: 'ArrowRight' })
+         fireEvent.keyUp(square, { key: 'ArrowRight' })
+         view.unmount()
+         expect(onCommit).toHaveBeenCalledTimes(1)
+         expect(onCommit).toHaveBeenLastCalledWith(expect.any(String), 'slider')
+      })
+
+      it('stays silent on a key-up with no edit', () => {
+         const { onCommit, square } = setup('#123457')
+         fireEvent.keyUp(square, { key: 'Tab' })
+         fireEvent.keyUp(square, { key: 'Shift' })
+         expect(onCommit).not.toHaveBeenCalled()
+
+         fireEvent.keyDown(square, { key: 'ArrowRight' })
+         fireEvent.keyUp(square, { key: 'ArrowRight' })
+         fireEvent.keyUp(square, { key: 'Tab' })
+         expect(onCommit).toHaveBeenCalledTimes(1)
+      })
+
+      it('commits a held arrow once, on release', () => {
+         const { onCommit, square } = setup('#123457')
+         for (let repeat = 0; repeat < 4; repeat++) fireEvent.keyDown(square, { key: 'ArrowRight' })
+         expect(onCommit).not.toHaveBeenCalled()
+         fireEvent.keyUp(square, { key: 'ArrowRight' })
+         expect(onCommit).toHaveBeenCalledTimes(1)
+      })
+
+      it('commits on key-up for a channel slider', () => {
+         const { onCommit } = setup('#123457')
+         fireEvent.click(screen.getByRole('tab', { name: 'rgb' }))
+         const red = screen.getByRole('slider', { name: 'Red' })
+         fireEvent.keyUp(red, { key: 'Tab' })
+         expect(onCommit).not.toHaveBeenCalled()
+         fireEvent.keyDown(red, { key: 'ArrowRight' })
+         fireEvent.keyUp(red, { key: 'ArrowRight' })
+         expect(onCommit).toHaveBeenCalledTimes(1)
+         expect(onCommit).toHaveBeenLastCalledWith(expect.any(String), 'slider')
+         fireEvent.blur(red)
+         expect(onCommit).toHaveBeenCalledTimes(1)
+      })
+
+      it('commits on key-up for the hue bar', () => {
+         const { onCommit } = setup('#123457')
+         const hue = screen.getByRole('slider', { name: 'Hue' })
+         fireEvent.keyDown(hue, { key: 'ArrowRight' })
+         fireEvent.keyUp(hue, { key: 'ArrowRight' })
+         expect(onCommit).toHaveBeenCalledTimes(1)
+         expect(onCommit).toHaveBeenLastCalledWith(expect.any(String), 'slider')
+         fireEvent.blur(hue)
+         expect(onCommit).toHaveBeenCalledTimes(1)
+      })
+
+      it('commits on key-up for the opacity bar', () => {
+         const { onCommit } = setup('#123457ff', true)
+         const opacity = screen.getByRole('slider', { name: 'Opacity' })
+         fireEvent.keyDown(opacity, { key: 'ArrowLeft' })
+         fireEvent.keyUp(opacity, { key: 'ArrowLeft' })
+         expect(onCommit).toHaveBeenCalledTimes(1)
+         expect(onCommit).toHaveBeenLastCalledWith(expect.any(String), 'slider')
+         fireEvent.blur(opacity)
+         expect(onCommit).toHaveBeenCalledTimes(1)
+      })
    })
 })
 

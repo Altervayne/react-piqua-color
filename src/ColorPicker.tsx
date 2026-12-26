@@ -355,20 +355,37 @@ export function ColorPicker({
    // Hue is held via the sticky ref, exactly as during a pointer drag.
    function keySV(event: React.KeyboardEvent<HTMLDivElement>) {
       const step = event.shiftKey ? 10 : 1
-      let newSaturation = hsvSaturation, newValue = hsvValue
+      let saturationStep = 0, valueStep = 0
       switch (event.key) {
-         case 'ArrowRight': newSaturation += step; break
-         case 'ArrowLeft':  newSaturation -= step; break
-         case 'ArrowUp':    newValue += step; break
-         case 'ArrowDown':  newValue -= step; break
-         case 'Home':       newSaturation = 0; break
-         case 'End':        newSaturation = 100; break
+         case 'ArrowRight': saturationStep = step; break
+         case 'ArrowLeft':  saturationStep = -step; break
+         case 'ArrowUp':    valueStep = step; break
+         case 'ArrowDown':  valueStep = -step; break
+         case 'Home':
+            event.preventDefault()
+            emit(hsvToRgb(stickyHsvHue.current, 0, hsvValue), 'hsv')
+            return
+         case 'End':
+            event.preventDefault()
+            emit(hsvToRgb(stickyHsvHue.current, 100, hsvValue), 'hsv')
+            return
          default: return
       }
       event.preventDefault()
-      newSaturation = Math.max(0, Math.min(100, newSaturation))
-      newValue      = Math.max(0, Math.min(100, newValue))
-      emit(hsvToRgb(stickyHsvHue.current, newSaturation, newValue), 'hsv')
+      // HSV is derived from rounded RGB, so on a dark color one step can round back to the
+      // same color. Keep stepping until the color changes or an axis bound stops it.
+      const currentHex = rgbToHex(red, green, blue)
+      let newSaturation = hsvSaturation, newValue = hsvValue
+      let next = rgb
+      while (rgbToHex(...next) === currentHex) {
+         const steppedSaturation = Math.max(0, Math.min(100, newSaturation + saturationStep))
+         const steppedValue      = Math.max(0, Math.min(100, newValue + valueStep))
+         if (steppedSaturation === newSaturation && steppedValue === newValue) return
+         newSaturation = steppedSaturation
+         newValue      = steppedValue
+         next = hsvToRgb(stickyHsvHue.current, newSaturation, newValue)
+      }
+      emit(next, 'hsv')
    }
 
    function keyHue(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -571,6 +588,7 @@ export function ColorPicker({
             onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pickSV(event) }}
             onPointerMove={event => { if (event.buttons === 0) return; pickSV(event) }}
             onPointerUp={() => commit('slider')}
+            onKeyUp={() => commit('slider')}
             onBlur={() => commit('slider')}
          >
             <div
@@ -596,6 +614,7 @@ export function ColorPicker({
             onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pickHue(event) }}
             onPointerMove={event => { if (event.buttons === 0) return; pickHue(event) }}
             onPointerUp={() => commit('slider')}
+            onKeyUp={() => commit('slider')}
             onBlur={() => commit('slider')}
          >
             <div
@@ -622,6 +641,7 @@ export function ColorPicker({
                onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); pickAlpha(event) }}
                onPointerMove={event => { if (event.buttons === 0) return; pickAlpha(event) }}
                onPointerUp={() => commit('slider')}
+               onKeyUp={() => commit('slider')}
                onBlur={() => commit('slider')}
             >
                <div
